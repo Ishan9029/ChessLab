@@ -63,7 +63,7 @@ class EngineInfo:
 
 
 def _load_yaml() -> list[dict]:
-    path = ENGINES_DIR / "registry.yaml"
+    path = WEB_DIR / "engines" / "registry.yaml"
     if not path.is_file():
         return []
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or []
@@ -77,7 +77,8 @@ def _resolve_binary(entry: dict) -> Optional[Path]:
         return None
     p = Path(rel)
     if not p.is_absolute():
-        p = WEB_DIR / p
+        # The registry belongs to this checkout, while its binaries may be shared.
+        p = ENGINES_DIR.joinpath(*p.parts[1:]) if p.parts[0] == "engines" else WEB_DIR / p
     if p.is_file():
         return p
     # folder may contain any executable

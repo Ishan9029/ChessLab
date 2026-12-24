@@ -15,14 +15,14 @@ A browser-based laboratory for chess-engine researchers: compare models, underst
 ### 0 — Safe foundation (in progress)
 - [x] Capture local source baseline; keep model weights, binaries, venv and game DB out of Git.
 - [x] Separate development checkout.
-- [ ] Isolated runtime/test database and repeatable local start.
-- [ ] Record current UX, fix regression blockers, add automated browser smoke coverage.
+- [x] Isolated runtime/test database and repeatable local start.
+- [x] Baseline recorded, static asset startup guard and automated browser smoke coverage added.
 - [ ] Audit engine/model license and security boundaries before any public build.
 
 ### 1 — Model comparison workspace (first usable research release)
-- [ ] Model catalog with name, family, version/checkpoint, capabilities and health.
-- [ ] Independently select two engines or two checkpoints of the same engine; show the exact selected versions and settings throughout a match.
-- [ ] Modern research-first workspace: overview, model catalog, experiment setup, live arena and result history. Preserve original play modes.
+- [ ] Model catalog: installed engine and checkpoint inventory, availability and compare shortcuts implemented; runtime health and version hashes later.
+- [x] Independent engine/checkpoint/strength selection; actual version metadata saved (full real-engine match still to verify).
+- [ ] Research-first overview, model library and responsive comparison setup implemented; arena and history polish pending. Original modes retained.
 - [ ] Compare results by version; export PGN and run metadata. No manual copy/paste required.
 - Acceptance: compare two local SONOX checkpoints and compare SONOX vs Stockfish, complete games, save/reopen results, and run regression tests.
 
@@ -58,3 +58,8 @@ Research workstation, not a clone of a casual chess site. Clear hierarchy; spaci
 
 ## Non-goals for the current phase
 Training new models, public arbitrary-binary execution, publishing private weights, paid hosting, and an immediate full rewrite. Existing model-training folder remains untouched.
+
+## Development status — 24 December 2026
+- First website iteration: real local inventory, responsive research overview and side-by-side comparison configuration. Separate dev database and source-only worktree.
+- Verification: Python tests 11/11 (including 8 original); JavaScript test 1/1; actual isolated headless Chrome test passed on desktop and mobile, including selecting two real SONOX checkpoint names. No live engine match or training during Minecraft play. No merge to main.
+- Next milestone: durable benchmark runs with color balancing, status/cancel, outcome statistics and reproducible manifests.

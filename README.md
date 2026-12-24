@@ -66,3 +66,24 @@ See `Dockerfile` and `render.yaml`. Use Postgres (`DATABASE_URL`). Linux Stockfi
 ChessLab is the application; SONOX is the custom AlphaZero-inspired engine; Arena remains engine-versus-engine mode. The internal `alphazero` engine ID, protocol, Python module/class names and checkpoint format are unchanged for compatibility. Existing game records are preserved. New PGN event labels use ChessLab. `CHESSLAB_DB` is an optional local database path override; the older `CHESS_WEB_DB` setting still works.
 
 If you already deployed the old `chess-web` Render service, review the renamed service/database names in `render.yaml` before applying the blueprint, as this may provision new resources rather than rename existing ones.
+
+## Development preview (separate checkout)
+
+Run `scripts/run-dev.ps1` from the **chesslab-dev** worktree. It binds only to 127.0.0.1:8001, reuses the original local virtual environment and reads installed engine/checkpoint files, and writes to `data/dev-games.sqlite3` in the development checkout only. The original application, original game history, and model weights are untouched. No dependencies are installed automatically.
+
+From PowerShell in the development folder:
+
+```powershell
+.\scripts\run-dev.ps1 -Check
+.\scripts\run-dev.ps1
+```
+
+For regression tests:
+
+```powershell
+..\chesslab\venv\Scripts\python.exe -B -m pytest tests -q -p no:cacheprovider
+node --test tests/test_frontend.cjs
+..\chesslab\venv\Scripts\python.exe -B scripts/smoke-browser.py
+```
+
+The smoke script uses Chrome in an isolated headless profile and does not start engines. Set CHESSLAB_CHROME if Chrome is installed elsewhere. All test databases are disposable. View the product roadmap in PROJECT_ROADMAP.md.

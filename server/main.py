@@ -252,7 +252,7 @@ def index():
     return FileResponse(p)
 
 
-if DIST_DIR.is_dir():
+if (DIST_DIR / "assets").is_dir():
     app.mount("/assets", StaticFiles(directory=DIST_DIR / "assets"), name="assets")
 if STATIC_DIR.is_dir():
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

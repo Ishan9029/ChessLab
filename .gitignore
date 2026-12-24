@@ -16,3 +16,13 @@ engines/**/torch
 model/*.pt
 model/*.pth
 venv/
+
+# Local model artifacts and experiment data
+model/*
+!model/README.txt
+data/*
+!data/.gitkeep
+.env
+.env.*
+!.env.example
+*.log

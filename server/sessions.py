@@ -85,8 +85,10 @@ class GameSession:
 
     def players_public(self) -> dict:
         return {
-            "white": {"name": self.white.name, "engineId": self.white.engine_id, "kind": self.white.kind},
-            "black": {"name": self.black.name, "engineId": self.black.engine_id, "kind": self.black.kind},
+            "white": {"name": self.white.name, "engineId": self.white.engine_id, "kind": self.white.kind,
+                      "modelFile": self.white.model_file, "level": self.white.level_index},
+            "black": {"name": self.black.name, "engineId": self.black.engine_id, "kind": self.black.kind,
+                      "modelFile": self.black.model_file, "level": self.black.level_index},
         }
 
     def human_color(self) -> Optional[str]:
@@ -169,7 +171,10 @@ class GameSession:
                 "end_reason": self.match.end_reason,
                 "pgn": self.pgn(),
                 "time_control": int(self.match.initial_seconds),
-                "extra": {},
+                "extra": {
+                    "white_model_file": self.white.model_file,
+                    "black_model_file": self.black.model_file,
+                },
             }
         )
         self.saved = True
@@ -224,7 +229,12 @@ class GameManager:
             b = body.get("engine_b") or {}
             color = (body.get("colors") or "random").lower()
             seat_a = self._engine_seat(a)
-            seat_b = self._engine_seat(b)
+            try:
+                seat_b = self._engine_seat(b)
+            except Exception:
+                if isinstance(seat_a.player, UciPlayer):
+                    seat_a.player.close()
+                raise
             if color == "random":
                 if random.random() < 0.5:
                     white, black = seat_a, seat_b
@@ -274,12 +284,14 @@ class GameManager:
             raise EngineUnavailable("HTTP engine provider is not configured.")
         if info.protocol == "alphazero":
             models = list_models()
-            path = models[0]
-            if model_file:
-                for m in models:
-                    if m.name == model_file:
-                        path = m
-                        break
+            if not models:
+                raise EngineUnavailable("No SONOX checkpoints are available.")
+            path = models[0] if not model_file else next(
+                (m for m in models if m.name == model_file), None
+            )
+            if path is None:
+                raise EngineUnavailable(f"Requested checkpoint is unavailable: {model_file}")
+            seat.model_file = path.name
             seat.player = _az_player(path)
             seat.name = f"{info.name} ({path.name})"
         else:

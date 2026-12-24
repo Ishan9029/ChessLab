@@ -1,0 +1,15 @@
+# Runtime assets must be supplied by an approved deployment process.
+.git
+venv
+**/__pycache__
+.pytest_cache
+data/*
+model/*
+engines/*
+!engines/registry.yaml
+!engines/README.txt
+web/node_modules
+web/dist
+.env
+.env.*
+*.log
