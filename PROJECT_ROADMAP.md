@@ -28,9 +28,9 @@ A browser-based laboratory for chess-engine researchers: compare models, underst
 
 ### 2 — Reproducible benchmark lab
 - [ ] Experiment specifications: immutable engine/checkpoint identifiers and hashes, opening suite/version, color-balanced pairs, fixed move/node/time budgets, hardware and software metadata, and seed where applicable.
-- [ ] Background worker, queue, pause/cancel, progress, crash/illegal-move handling, explicit max-ply truncation (never silently a draw).
-- [ ] Compare wins/draws/losses, score, completion and error rate, move latency/throughput and confidence intervals. Only report Elo estimates with stated methodology and limitations.
-- [ ] Save run manifests and games, export CSV/JSON/PGN, replay any failed or surprising match.
+- [ ] Single local worker, cancel, progress, error handling and explicit truncation implemented; durable multi-worker queue/pause later.
+- [ ] Win/draw/loss, score, exclusions and average move latency with visual charts implemented; confidence intervals and calibrated benchmarks later.
+- [ ] Durable local run manifests, PGN and JSON export implemented; CSV/replay later.
 - Acceptance: run paired matches without leaving a browser open; a failed/cancelled run is clearly labeled; rerun with identical specification; scores match raw completed outcomes.
 
 ### 3 — Diagnostics and improvement
@@ -63,3 +63,7 @@ Training new models, public arbitrary-binary execution, publishing private weigh
 - First website iteration: real local inventory, responsive research overview and side-by-side comparison configuration. Separate dev database and source-only worktree.
 - Verification: Python tests 11/11 (including 8 original); JavaScript test 1/1; actual isolated headless Chrome test passed on desktop and mobile, including selecting two real SONOX checkpoint names. No live engine match or training during Minecraft play. No merge to main.
 - Next milestone: durable benchmark runs with color balancing, status/cancel, outcome statistics and reproducible manifests.
+
+## Benchmark feature status — 24 December 2026
+- Local color-paired job runner, exact independent checkpoint inputs, artifact SHA-256, preset metadata, persistent run manifests, cancellation and resource conflict safeguards. Initial position only; no calibrated Elo/strength claim.
+- Test verification: all 19 Python tests and frontend test passed, including mock wins, draws/exclusions, persistence and cancellation. Headless Chrome drove a real two-game, CPU-only Stockfish benchmark. Both hit the 40-ply limit and were correctly excluded, no errors. No GPU/model training or original saved-game modification. Full SONOX benchmark, multi-user worker isolation, opening suites, and diagnostics remain pending.

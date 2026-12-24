@@ -246,3 +246,45 @@ select, input[type=text] {
 .comparison-hint {color:#f1ce92; background:#392f20; border:1px solid #665135; padding:12px 14px; border-radius:10px; margin:14px 0;}
 @media(max-width:900px){.comparison-setup{margin:20px 18px;padding:24px;}}
 @media(max-width:650px){.comparison-grid{grid-template-columns:1fr;}.comparison-setup{padding:18px;margin:16px 12px;}.competitor-card{padding:15px;}}
+
+.benchmark-config,.benchmark-result,.benchmark-list{background:#202923;border:1px solid #46564b;border-radius:18px;padding:22px;margin-bottom:22px}
+.benchmark-settings{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.benchmark-method{font-size:13px;line-height:1.6;background:#18231b;border:1px solid #405343;border-radius:10px;padding:13px 15px;color:#c9d4c8;margin:12px 0 18px}
+.benchmark-config .primary{margin:8px 10px 0 0}
+.benchmark-config .field label{color:#b4c3b6}
+.benchmark-list h2,.benchmark-result h2{font-size:21px;margin-bottom:12px}
+.benchmark-row{display:flex;align-items:center;text-align:left;width:100%;gap:14px;color:var(--text);background:#17221c;border:1px solid #415345;border-radius:12px;padding:15px;margin-top:10px}
+.benchmark-row>span:first-child{display:flex;flex-direction:column;gap:6px;flex:1;min-width:0}
+.benchmark-row small{font-size:12px;color:var(--muted)}
+.benchmark-row:hover{border-color:#98c081}
+.benchmark-result progress{width:100%;height:12px;accent-color:var(--accent);margin:0 0 12px}
+.benchmark-result .ghost{margin-top:8px}
+.benchmark-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:20px 0}
+.benchmark-metrics article{background:#17221c;border:1px solid #415345;border-radius:12px;padding:17px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.benchmark-metrics article>span,.benchmark-metrics small{font-size:12px;color:var(--muted)}
+.benchmark-metrics article>strong{font-size:36px;font-variant-numeric:tabular-nums;line-height:1.1}
+.benchmark-link{text-decoration:none;display:inline-flex;align-items:center}
+.table-scroll{overflow-x:auto}
+.benchmark-table{width:100%;text-align:left;border-collapse:collapse;font-size:13px}
+.benchmark-table td,.benchmark-table th{padding:13px 10px;border-bottom:1px solid #39493d}
+.benchmark-table th{color:#c1cfc0}
+@media(max-width:700px){.benchmark-settings{grid-template-columns:1fr;gap:0}.benchmark-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.benchmark-config,.benchmark-result,.benchmark-list{padding:15px}.benchmark-row{gap:7px}.benchmark-config .primary{margin-bottom:8px}}
+
+.benchmark-charts{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:20px 0}
+.benchmark-charts article{background:#18231b;border:1px solid #405343;border-radius:12px;padding:16px;min-width:0}
+.benchmark-charts h3{font-size:15px;margin-bottom:15px}
+.outcome-bar{display:flex;height:22px;border-radius:7px;overflow:hidden;background:#35413a}
+.outcome-a{background:#acd993}.outcome-b{background:#91b4d5}.outcome-draw{background:#8e9c91}.outcome-excluded{background:#c79b62}
+.chart-legend{display:flex;flex-wrap:wrap;gap:10px 14px;color:var(--muted);font-size:12px;margin-top:14px}
+.chart-legend span{display:flex;align-items:center;gap:6px}.chart-legend i{width:11px;height:11px;border-radius:3px}
+.latency-row{display:grid;grid-template-columns:20px minmax(0,1fr) 65px;align-items:center;gap:9px;margin:9px 0;font-size:13px}
+.latency-track{height:12px;background:#35413a;border-radius:7px;overflow:hidden}
+.latency-track span{display:block;height:100%;border-radius:7px}
+.latency-row strong{text-align:right;font-variant-numeric:tabular-nums}
+.benchmark-result summary{cursor:pointer;font-weight:650}
+.manifest-grid{margin:16px 0}
+.manifest-competitor{background:#17221c;border:1px solid #415345;border-radius:12px;padding:15px;min-width:0}
+.manifest-competitor h3{font-size:15px;overflow-wrap:anywhere;margin-bottom:6px}
+.manifest-competitor p{font-size:12px;color:var(--muted);margin-bottom:8px}
+.manifest-competitor code{font-size:11px;overflow-wrap:anywhere;color:#b1d4a4}
+@media(max-width:700px){.benchmark-charts{grid-template-columns:1fr}}

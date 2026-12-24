@@ -1,0 +1,328 @@
+"""Local, paired benchmark runs. No uploaded executables; only installed engines."""
+from __future__ import annotations
+
+from dataclasses import asdict
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import threading
+import time
+from typing import Literal
+from uuid import UUID, uuid4
+
+import chess
+import chess.pgn
+from pydantic import BaseModel, Field
+
+from core.config import ALPHAZERO_LEVELS, STOCKFISH_LEVELS, list_models
+from core.engine.alphazero.player import AlphaZeroPlayer
+from core.engine.base import EngineUnavailable
+from core.engine.uci_player import UciPlayer
+from server.registry import get_engine
+from server.sessions import Seat
+
+
+class Competitor(BaseModel):
+    id: str = Field(min_length=1, max_length=100)
+    level: int = Field(default=2, ge=0, le=6)
+    model_file: str | None = Field(default=None, max_length=240)
+
+
+class BenchmarkRequest(BaseModel):
+    engine_a: Competitor
+    engine_b: Competitor
+    games: Literal[2, 4, 6, 8, 10, 12, 20] = 2
+    max_plies: int = Field(default=160, ge=20, le=300)
+
+
+class BenchmarkBusy(Exception):
+    pass
+
+
+class Cancelled(Exception):
+    pass
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def resolve(spec: Competitor):
+    info = get_engine(spec.id)
+    if not info.available:
+        raise EngineUnavailable(info.reason or f"{info.name} unavailable")
+    if info.protocol == "alphazero":
+        models = list_models()
+        path = next((p for p in models if p.name == spec.model_file), None) if spec.model_file else (models[0] if models else None)
+        if path is None:
+            raise EngineUnavailable("Requested checkpoint is unavailable")
+        levels = ALPHAZERO_LEVELS
+        model_file = path.name
+        name = f"{info.name} ({path.name})"
+    elif info.protocol == "uci" and info.binary:
+        if spec.model_file:
+            raise EngineUnavailable("A UCI competitor cannot select a SONOX checkpoint")
+        path = Path(info.binary)
+        levels = STOCKFISH_LEVELS
+        model_file = None
+        name = info.name
+    else:
+        raise EngineUnavailable("Only installed UCI and SONOX engines are supported")
+    if spec.level >= len(levels):
+        raise EngineUnavailable("Invalid strength preset for this engine")
+    return {
+        "id": info.id, "name": name, "protocol": info.protocol,
+        "model_file": model_file, "level": spec.level, "preset": asdict(levels[spec.level]),
+        "artifact": {"filename": path.name, "size_bytes": path.stat().st_size},
+    }, path
+
+
+def fingerprint(path: Path, cancel: threading.Event):
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        while chunk := f.read(1024 * 1024):
+            if cancel.is_set():
+                raise Cancelled()
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def summarize(games):
+    counts = {"a_wins": 0, "b_wins": 0, "draws": 0, "truncated": 0, "errors": 0, "cancelled": 0}
+    moves = {"a": 0, "b": 0}
+    elapsed = {"a": 0.0, "b": 0.0}
+    for game in games:
+        outcome = game["outcome"]
+        counts[{"a_win": "a_wins", "b_win": "b_wins", "draw": "draws",
+                "truncated": "truncated", "error": "errors", "cancelled": "cancelled"}[outcome]] += 1
+        for side in ("a", "b"):
+            moves[side] += game["moves"][side]
+            elapsed[side] += game["elapsed_seconds"][side]
+    completed = counts["a_wins"] + counts["b_wins"] + counts["draws"]
+    return {**counts, "completed": completed,
+            "a_score": (counts["a_wins"] + .5 * counts["draws"]) / completed if completed else None,
+            "b_score": (counts["b_wins"] + .5 * counts["draws"]) / completed if completed else None,
+            "average_move_ms": {s: 1000 * elapsed[s] / moves[s] if moves[s] else None for s in moves}}
+
+
+def play_one(a, b, a_white, index, max_plies, cancel, seat_factory, progress=lambda ply: None):
+    board = chess.Board()
+    seats = {}
+    moves = {"a": 0, "b": 0}
+    duration = {"a": 0.0, "b": 0.0}
+    outcome = "error"
+    reason = "Engine startup failed"
+    result = "*"
+    try:
+        for side, spec in (("a", a), ("b", b)):
+            if cancel.is_set():
+                raise Cancelled()
+            seats[side] = seat_factory(spec)
+        while len(board.move_stack) < max_plies:
+            if cancel.is_set():
+                raise Cancelled()
+            final = board.outcome(claim_draw=True)
+            if final is not None:
+                break
+            side = "a" if board.turn == a_white else "b"
+            spec = a if side == "a" else b
+            player = seats[side].player
+            levels = ALPHAZERO_LEVELS if spec["protocol"] == "alphazero" else STOCKFISH_LEVELS
+            started = time.monotonic()
+            chosen = player.choose_move(board.copy(), levels[spec["level"]], cancel=cancel)
+            duration[side] += time.monotonic() - started
+            if cancel.is_set():
+                raise Cancelled()
+            if chosen.move not in board.legal_moves:
+                raise EngineUnavailable(f"Competitor {side.upper()} returned an illegal move")
+            board.push(chosen.move)
+            moves[side] += 1
+            if len(board.move_stack) % 10 == 0:
+                progress(len(board.move_stack))
+        final = board.outcome(claim_draw=True)
+        if final is None:
+            outcome, reason = "truncated", f"Reached {max_plies}-ply research limit"
+        elif final.winner is None:
+            outcome, reason, result = "draw", final.termination.name.replace("_", " ").title(), final.result()
+        else:
+            outcome = "a_win" if final.winner == a_white else "b_win"
+            reason, result = final.termination.name.replace("_", " ").title(), final.result()
+    except Cancelled:
+        outcome, reason = "cancelled", "Run cancelled"
+    except Exception as exc:
+        if cancel.is_set():
+            outcome, reason = "cancelled", "Run cancelled"
+        else:
+            outcome, reason = "error", str(exc)[:500]
+    finally:
+        for seat in seats.values():
+            if isinstance(seat.player, UciPlayer):
+                seat.player.close()
+    pgn = chess.pgn.Game.from_board(board)
+    pgn.headers.update(Event="ChessLab benchmark", Round=str(index), White=a["name"] if a_white else b["name"],
+                       Black=b["name"] if a_white else a["name"], Result=result)
+    return {"game": index, "a_color": "white" if a_white else "black", "outcome": outcome,
+            "reason": reason, "result": result, "plies": len(board.move_stack), "moves": moves,
+            "elapsed_seconds": duration, "pgn": pgn.accept(chess.pgn.StringExporter(headers=True, variations=False, comments=False))}
+
+
+class BenchmarkManager:
+    """Single-process local executor. Durable manifests; one job at a time."""
+    def __init__(self, folder: Path, seat_factory=None):
+        self.folder = Path(folder)
+        self.seat_factory = seat_factory
+        self.lock = threading.Lock()
+        self._active = None
+        self._cancel = None
+
+    @property
+    def active(self):
+        with self.lock:
+            return self._active is not None
+
+    def _path(self, run_id):
+        try:
+            normalized = str(UUID(run_id))
+        except (ValueError, TypeError, AttributeError):
+            raise KeyError(run_id) from None
+        return self.folder / f"{normalized}.json"
+
+    def _write(self, record):
+        self.folder.mkdir(parents=True, exist_ok=True)
+        path = self._path(record["id"])
+        tmp = path.with_suffix(".tmp")
+        with self.lock:
+            tmp.write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, path)
+
+    def get(self, run_id):
+        path = self._path(run_id)
+        with self.lock:
+            if not path.is_file():
+                raise KeyError(run_id)
+            record = json.loads(path.read_text(encoding="utf-8"))
+            record["cancel_requested"] = bool(self._active == record["id"] and self._cancel and self._cancel.is_set())
+            if record["status"] in ("queued", "running") and self._active != record["id"]:
+                record["status"] = "interrupted"
+                record["error"] = "Previous worker stopped before finishing"
+            return record
+
+    def list(self):
+        if not self.folder.is_dir():
+            return []
+        entries = []
+        for file in self.folder.glob("*.json"):
+            try:
+                run = self.get(file.stem)
+            except (KeyError, ValueError, OSError):
+                continue
+            entries.append({k: run[k] for k in ("id", "created_at", "status", "engine_a", "engine_b", "requested_games", "summary")})
+        return sorted(entries, key=lambda r: r["created_at"], reverse=True)
+
+    def start(self, req: BenchmarkRequest):
+        a, a_path = resolve(req.engine_a)
+        b, b_path = resolve(req.engine_b)
+        with self.lock:
+            if self._active:
+                raise BenchmarkBusy("A benchmark is already running")
+            run_id = str(uuid4())
+            cancel = threading.Event()
+            self._active, self._cancel = run_id, cancel
+        record = {"id": run_id, "created_at": now(), "finished_at": None, "status": "queued",
+                  "engine_a": a, "engine_b": b, "requested_games": req.games, "max_plies": req.max_plies,
+                  "protocol": "Starting position, alternate colors, independent chosen strength preset; not a fixed-compute Elo test",
+                  "platform": platform.platform(), "python": platform.python_version(), "games": [],
+                  "summary": summarize([]), "current_game": 0, "current_ply": 0, "error": None}
+        try:
+            self._write(record)
+            threading.Thread(target=self._run,args=(record,a_path,b_path,cancel),daemon=True,
+                             name=f"benchmark-{run_id[:8]}").start()
+        except Exception:
+            with self.lock:
+                self._active = self._cancel = None
+            raise
+        return self.get(run_id)
+
+    def cancel(self, run_id):
+        with self.lock:
+            if self._active == run_id and self._cancel is not None:
+                self._cancel.set()
+                return True
+        return False
+
+    def _run(self, record, a_path, b_path, cancel):
+        # Cache neural weights only within this run, never reuse a stale live-game player.
+        paths = {(record["engine_a"]["id"], record["engine_a"]["model_file"]): a_path,
+                 (record["engine_b"]["id"], record["engine_b"]["model_file"]): b_path}
+        loaded = {}
+        initial_stats = {}
+        def check_artifact(path):
+            stat = path.stat()
+            identity = (stat.st_size, stat.st_mtime_ns)
+            if path in initial_stats and identity != initial_stats[path]:
+                raise EngineUnavailable(f"Artifact changed during this benchmark: {path.name}")
+            initial_stats[path] = identity
+        def create_seat(spec):
+            key = spec["id"], spec["model_file"]
+            path = paths[key]
+            check_artifact(path)
+            if spec["protocol"] == "alphazero":
+                if key not in loaded:
+                    player = AlphaZeroPlayer(path)
+                    player.load()
+                    loaded[key] = player
+                player = loaded[key]
+            else:
+                player = UciPlayer(str(path),spec["name"])
+                player.start()
+                player.new_game()
+            return Seat("engine",spec["name"],engine_id=spec["id"],level_index=spec["level"],
+                        model_file=spec["model_file"],player=player)
+        factory = self.seat_factory or create_seat
+        try:
+            record["status"] = "running"
+            self._write(record)
+            for path in paths.values():
+                check_artifact(path)
+            record["engine_a"]["artifact"]["sha256"] = fingerprint(a_path,cancel)
+            record["engine_b"]["artifact"]["sha256"] = fingerprint(b_path,cancel)
+            for path in paths.values():
+                check_artifact(path)
+            self._write(record)
+            for i in range(1,record["requested_games"]+1):
+                if cancel.is_set():
+                    raise Cancelled()
+                record["current_game"], record["current_ply"] = i, 0
+                self._write(record)
+                def progress(ply):
+                    record["current_ply"] = ply
+                    self._write(record)
+                game = play_one(record["engine_a"], record["engine_b"], i % 2 == 1, i, record["max_plies"],
+                                cancel, factory, progress)
+                for path in paths.values():
+                    check_artifact(path)
+                record["games"].append(game)
+                record["summary"] = summarize(record["games"])
+                record["current_ply"] = game["plies"]
+                self._write(record)
+                if game["outcome"] == "cancelled":
+                    raise Cancelled()
+                if game["outcome"] == "error":
+                    raise EngineUnavailable(game["reason"])
+            record["status"] = "completed"
+        except Cancelled:
+            record["status"] = "cancelled"
+        except Exception as exc:
+            record["status"], record["error"] = "failed", str(exc)[:500]
+        finally:
+            for player in loaded.values():
+                player.close()
+            record["finished_at"] = now()
+            try:
+                self._write(record)
+            finally:
+                with self.lock:
+                    self._active = self._cancel = None

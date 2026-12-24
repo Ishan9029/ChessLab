@@ -86,4 +86,8 @@ node --test tests/test_frontend.cjs
 ..\chesslab\venv\Scripts\python.exe -B scripts/smoke-browser.py
 ```
 
-The smoke script uses Chrome in an isolated headless profile and does not start engines. Set CHESSLAB_CHROME if Chrome is installed elsewhere. All test databases are disposable. View the product roadmap in PROJECT_ROADMAP.md.
+The smoke script uses Chrome in an isolated headless profile and runs a short CPU-only Stockfish benchmark in a temporary database. Set CHESSLAB_CHROME if Chrome is installed elsewhere. All test databases are disposable. View the product roadmap in PROJECT_ROADMAP.md.
+
+## Local benchmark lab
+
+Open **Benchmarks**, independently choose A and B (including SONOX checkpoints), choose an even game count and a maximum ply limit, and start the run. Current release alternates colors from the initial position and uses each selected strength preset; it is not an equal-compute or Elo experiment. An unfinished game at the limit is excluded, not scored as a draw. Runs use one local background worker and are saved under the active database's parent \`benchmarks/\` folder. Export PGN and JSON manifests. Cancel takes effect after the current search or model load completes. Benchmarks and live games cannot run concurrently in the same local server. The public multi-user platform, arbitrary uploads, opening suites, full hardware/auxiliary resource metadata, and automated model training are not yet implemented.
