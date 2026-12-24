@@ -1,0 +1,60 @@
+# ChessLab Research Platform — Product Roadmap
+
+## Vision
+A browser-based laboratory for chess-engine researchers: compare models, understand weaknesses, measure progress, and eventually design architectures visually. The immediate priority is the website, not training new models. Existing play modes, SONOX checkpoints, UCI engines, and saved games must remain usable.
+
+## Working agreement
+- The current `chesslab` checkout on main is the known-good app. The separate `chesslab-dev` development worktree is the experimental website; never overwrite main during development.
+- Use small, reversible local commits. No remote, publishing, paid compute, dependency upgrades, new training runs, or changes to model weights/engine binaries/user history without an explicit decision.
+- Regression tests and a real browser smoke test before recommending a release. Tests and dev sessions must use independent data. Record exactly what passed.
+- No fake benchmark numbers, mock dashboards presented as real, or Elo claims from insufficient games.
+- Baseline (24 December 2026): existing eight tests passed; Stockfish 19 returned a legal move; SONOX iteration 18 loaded on CUDA and returned a legal move in Fast MCTS. Source baseline commit: 63843af. No real games altered.
+
+## Product milestones
+
+### 0 — Safe foundation (in progress)
+- [x] Capture local source baseline; keep model weights, binaries, venv and game DB out of Git.
+- [x] Separate development checkout.
+- [ ] Isolated runtime/test database and repeatable local start.
+- [ ] Record current UX, fix regression blockers, add automated browser smoke coverage.
+- [ ] Audit engine/model license and security boundaries before any public build.
+
+### 1 — Model comparison workspace (first usable research release)
+- [ ] Model catalog with name, family, version/checkpoint, capabilities and health.
+- [ ] Independently select two engines or two checkpoints of the same engine; show the exact selected versions and settings throughout a match.
+- [ ] Modern research-first workspace: overview, model catalog, experiment setup, live arena and result history. Preserve original play modes.
+- [ ] Compare results by version; export PGN and run metadata. No manual copy/paste required.
+- Acceptance: compare two local SONOX checkpoints and compare SONOX vs Stockfish, complete games, save/reopen results, and run regression tests.
+
+### 2 — Reproducible benchmark lab
+- [ ] Experiment specifications: immutable engine/checkpoint identifiers and hashes, opening suite/version, color-balanced pairs, fixed move/node/time budgets, hardware and software metadata, and seed where applicable.
+- [ ] Background worker, queue, pause/cancel, progress, crash/illegal-move handling, explicit max-ply truncation (never silently a draw).
+- [ ] Compare wins/draws/losses, score, completion and error rate, move latency/throughput and confidence intervals. Only report Elo estimates with stated methodology and limitations.
+- [ ] Save run manifests and games, export CSV/JSON/PGN, replay any failed or surprising match.
+- Acceptance: run paired matches without leaving a browser open; a failed/cancelled run is clearly labeled; rerun with identical specification; scores match raw completed outcomes.
+
+### 3 — Diagnostics and improvement
+- [ ] Position-suite analysis: tactical tests, endgames, opening and middlegame categories, outlier positions.
+- [ ] Inspect model policy/value, candidate moves, search statistics where an adapter exposes them; label unavailable metrics.
+- [ ] Contrast model A vs B and a fixed reference: errors, missed tactics, material/phase-specific performance, examples with board replay.
+- [ ] Explain findings and propose targeted experiments; never claim a fix automatically improves strength.
+- Acceptance: trace a reported weakness back to reproducible positions and export a diagnostic report.
+
+### 4 — Visual model studio (design first; training later)
+- [ ] Graph/blocks to define board input, convolution/residual/backbone blocks, policy and value heads; show tensor shapes and parameter counts.
+- [ ] Validate connections/shapes, preview architecture, export a versioned declarative model specification. Begin with supported chess architectures and extend over time.
+- [ ] Maintain clear distinction between architecture definition, checkpoint, inference configuration and training run.
+- Acceptance: construct and validate a SONOX-style architecture without writing code; export a reproducible spec; no training required.
+
+### 5 — Private beta, then public platform
+- [ ] Accounts, isolated projects/artifact access, usage quotas, cancel/timeouts, resource scheduling and reliable persistent storage.
+- [ ] Trusted engine adapter contract. Arbitrary user UCI executables and pickled checkpoints are untrusted; never execute them directly on the web host. Start with trusted platform engines/validated supported artifacts or a local worker. Design sandboxed per-job execution, strict input validation, size limits, network restrictions and explicit model licensing before permitting uploads.
+- [ ] Hosted API + worker separation, durable task queue, database migrations, logs, backups, monitoring and cost controls. Decide local worker vs hosted CPU/GPU with owner before provisioning.
+- [ ] Accessibility, responsive interaction, empty/loading/error states and polished design system; cross-browser and security testing.
+- Acceptance: one researcher's data and compute cannot affect another's. Published beta only after owner approves access, costs and license/security review.
+
+## Design north star
+Research workstation, not a clone of a casual chess site. Clear hierarchy; spacious analysis boards and tables; comparison cards with meaningful metrics; consistent chart color and labels; fast keyboard-friendly controls. Prefer useful, accurate visualizations over decoration. Each screen should make the next research action obvious.
+
+## Non-goals for the current phase
+Training new models, public arbitrary-binary execution, publishing private weights, paid hosting, and an immediate full rewrite. Existing model-training folder remains untouched.
