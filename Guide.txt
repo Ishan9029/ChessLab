@@ -1,0 +1,1 @@
+To tun the app, open terminal in this folder, activate the venv, and run -: python -m uvicorn server.main:app --host 0.0.0.0 --port 8000

@@ -1,0 +1,53 @@
+- id: stockfish
+  name: Stockfish
+  protocol: uci
+  binary: engines/stockfish/stockfish.exe
+  binary_linux: engines/stockfish/stockfish
+  strength: uci_elo
+  eval_capable: true
+- id: alphazero
+  name: SONOX
+  protocol: alphazero
+  strength: mcts_sims
+- id: reckless
+  name: Reckless 0.9.0
+  protocol: uci
+  binary: engines/reckless/reckless.exe
+  binary_linux: engines/reckless/reckless
+  strength: movetime_or_nodes
+- id: plentychess
+  name: PlentyChess 7.0.0
+  protocol: uci
+  binary: engines/plentychess/plentychess.exe
+  binary_linux: engines/plentychess/plentychess
+  strength: movetime_or_nodes
+- id: torch
+  name: Torch v4d
+  protocol: uci
+  binary: engines/torch/torch.exe
+  binary_linux: engines/torch/torch
+  strength: movetime_or_nodes
+- id: obsidian
+  name: Obsidian 16.0
+  protocol: uci
+  binary: engines/obsidian/obsidian.exe
+  binary_linux: engines/obsidian/obsidian
+  strength: movetime_or_nodes
+- id: caissa
+  name: Caissa 2.0
+  protocol: uci
+  binary: engines/caissa/caissa.exe
+  binary_linux: engines/caissa/caissa
+  strength: movetime_or_nodes
+- id: berserk
+  name: Berserk 14
+  protocol: uci
+  binary: engines/berserk/berserk.exe
+  binary_linux: engines/berserk/berserk
+  strength: movetime_or_nodes
+- id: dragon
+  name: Dragon by Komodo 3.3
+  protocol: uci
+  binary: engines/dragon/dragon.exe
+  binary_linux: engines/dragon/dragon
+  strength: uci_elo

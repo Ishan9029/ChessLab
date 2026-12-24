@@ -1,0 +1,9 @@
+{
+  "name": "chesslab-ui",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "echo Use the FastAPI static UI at / or build a React app here later",
+    "build": "mkdir -p dist && cp -r ../static/* dist/ || xcopy /E /I /Y ..\\static dist"
+  }
+}
