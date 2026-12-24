@@ -24,6 +24,7 @@ from core.config import TIME_CONTROLS, find_stockfish, list_models  # noqa: E402
 from core.engine.base import EngineUnavailable  # noqa: E402
 from server import db  # noqa: E402
 from server.benchmarks import BenchmarkBusy, BenchmarkManager, BenchmarkRequest  # noqa: E402
+from server.diagnostics import DiagnosticManager, DiagnosticRequest, positions, SUITE_ID  # noqa: E402
 from server.registry import list_engines  # noqa: E402
 from server.sessions import (  # noqa: E402
     BusyError,
@@ -62,6 +63,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="ChessLab", lifespan=lifespan)
 benchmarks = BenchmarkManager(db.DB_PATH.parent / "benchmarks")
+diagnostics = DiagnosticManager(db.DB_PATH.parent / "diagnostics")
 _resource_lock = threading.Lock()
 app.add_middleware(
     CORSMiddleware,
@@ -96,8 +98,8 @@ def engines():
 def create_game(body: dict = Body(...)):
     try:
         with _resource_lock:
-            if benchmarks.active:
-                raise BusyError("A benchmark is running; wait for it to finish or cancel it.")
+            if benchmarks.active or diagnostics.active:
+                raise BusyError("A benchmark or diagnostic run is active; wait or cancel it.")
             session = manager.create(body)
     except BusyError as exc:
         return JSONResponse({"detail": str(exc)}, status_code=429)
@@ -117,8 +119,8 @@ def benchmark_list():
 def benchmark_start(request: BenchmarkRequest):
     try:
         with _resource_lock:
-            if manager.live_count():
-                raise BenchmarkBusy("End active arena or play sessions before starting a benchmark.")
+            if manager.live_count() or diagnostics.active:
+                raise BenchmarkBusy("End active games and diagnostics before starting a benchmark.")
             return benchmarks.start(request)
     except BenchmarkBusy as exc:
         raise HTTPException(409, str(exc)) from exc
@@ -150,6 +152,38 @@ def benchmark_pgn(run_id: str):
     run = benchmark_details(run_id)
     return PlainTextResponse("\n\n".join(game["pgn"] for game in run["games"]),
                              headers={"Content-Disposition": f'attachment; filename="chesslab-{run["id"]}.pgn"'})
+
+
+@app.get("/api/diagnostics")
+def diagnostic_list():
+    return {"runs":diagnostics.list(),"active":diagnostics.active,"suite":SUITE_ID,"positions":len(positions())}
+
+
+@app.post("/api/diagnostics", status_code=202)
+def diagnostic_start(request: DiagnosticRequest):
+    try:
+        with _resource_lock:
+            if manager.live_count() or benchmarks.active:
+                raise BenchmarkBusy("End active games and benchmarks before starting diagnostics.")
+            return diagnostics.start(request)
+    except BenchmarkBusy as exc:
+        raise HTTPException(409,str(exc)) from exc
+    except EngineUnavailable as exc:
+        raise HTTPException(400,str(exc)) from exc
+
+
+@app.get("/api/diagnostics/{run_id}")
+def diagnostic_details(run_id: str):
+    try:
+        return diagnostics.get(run_id)
+    except KeyError:
+        raise HTTPException(404,"Diagnostic run not found") from None
+
+
+@app.post("/api/diagnostics/{run_id}/cancel")
+def diagnostic_cancel(run_id: str):
+    run=diagnostic_details(run_id)
+    return {"status":run["status"],"cancel_requested":diagnostics.cancel(run_id)}
 
 
 @app.get("/api/games")

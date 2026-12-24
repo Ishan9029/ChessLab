@@ -51,6 +51,7 @@ const state = {
   benchmarkError: "",
   benchmarkTimer: null,
   benchmarkStarting: false,
+  diagRuns: [], diagRun: null, diagActive:false, diagTimer:null, diagError:"", diagStarting:false, diagPosition:0, diagBoardMode:"before",
 };
 
 function api(path, opts) {
@@ -130,6 +131,7 @@ function render() {
   else if (state.view === "setup") renderSetup();
   else if (state.view === "catalog") renderCatalog();
   else if (state.view === "benchmarks") renderBenchmarks();
+  else if (state.view === "diagnostics") renderDiagnostics();
   else if (state.view === "game") renderGame();
   else if (state.view === "history") renderHistory();
   else if (state.view === "replay") renderReplay();
@@ -143,6 +145,7 @@ function nav() {
       <button class="ghost" onclick="goCatalog()">Models</button>
       <button class="ghost" onclick="openSetup('arena')">Compare</button>
       <button class="ghost" onclick="goBenchmarks()">Benchmarks</button>
+      <button class="ghost" onclick="goDiagnostics()">Diagnostics</button>
       <button class="ghost" onclick="goHistory()">History</button>
     </nav>
   </header>`;
@@ -204,6 +207,7 @@ function renderHome() {
           <button class="research-tool" onclick="goCatalog()"><span class="tool-icon">M</span><span class="tool-copy"><strong>Model library</strong><span>Browse installed engines and checkpoints.</span></span><span class="tool-arrow">↗</span></button>
           <button class="research-tool" onclick="openSetup('arena')"><span class="tool-icon">A</span><span class="tool-copy"><strong>Comparison arena</strong><span>Independent engine, checkpoint and strength choices.</span></span><span class="tool-arrow">↗</span></button>
           <button class="research-tool" onclick="goBenchmarks()"><span class="tool-icon">B</span><span class="tool-copy"><strong>Benchmark lab</strong><span>Run paired matches and review measured outcomes.</span></span><span class="tool-arrow">↗</span></button>
+          <button class="research-tool" onclick="goDiagnostics()"><span class="tool-icon">D</span><span class="tool-copy"><strong>Position diagnostics</strong><span>Find missed mates and inspect the evidence.</span></span><span class="tool-arrow">→</span></button>
           <button class="research-tool" onclick="goHistory()"><span class="tool-icon">H</span><span class="tool-copy"><strong>Result history</strong><span>Review completed games and export PGN.</span></span><span class="tool-arrow">↗</span></button>
         </div>
       </section>
@@ -336,6 +340,98 @@ function benchmarkCompetitor(side) {
     ${checkpointSelect(f[engineKey],modelKey,"benchModel"+side,"Checkpoint")}
     <div class="field"><label for="benchLevel${side}">Strength preset</label><select id="benchLevel${side}">${levels.map(l=>`<option value="${l.index}" ${l.index===f[levelKey]?"selected":""}>${escapeHTML(l.label)} — ${escapeHTML(benchmarkPreset(f[engineKey],l))}</option>`).join("")}</select></div>
     </section>`;
+}
+
+function stopDiagPolling(){if(state.diagTimer)clearTimeout(state.diagTimer);state.diagTimer=null;}
+async function goDiagnostics(){
+  if(state.ws){alert("Leave the current game before opening diagnostics.");return;}
+  stopDiagPolling();state.view="diagnostics";state.diagError="";
+  try{
+    await loadMeta();const data=await api("/api/diagnostics");state.diagRuns=data.runs;state.diagActive=data.active;
+    if(state.view!=="diagnostics")return;
+    if(state.diagRun)await openDiagnostic(state.diagRun.id);else renderDiagnostics();
+  }catch(e){state.diagError=e.message;if(state.view==="diagnostics")renderDiagnostics();}
+}
+window.goDiagnostics=goDiagnostics;
+window.newDiagnostic=()=>{stopDiagPolling();state.diagRun=null;goDiagnostics();};
+async function openDiagnostic(id){
+  stopDiagPolling();
+  try{
+    const run=await api("/api/diagnostics/"+encodeURIComponent(id));
+    if(state.view!=="diagnostics")return;
+    if(state.diagRun?.id!==id){state.diagPosition=0;state.diagBoardMode="before";}
+    state.diagRun=run;state.diagError="";renderDiagnostics();
+    if(["queued","running"].includes(run.status))state.diagTimer=setTimeout(()=>openDiagnostic(id),1200);
+    else state.diagActive=false;
+  }catch(e){state.diagError=e.message;if(state.view==="diagnostics")renderDiagnostics();}
+}
+window.openDiagnostic=openDiagnostic;
+window.startDiagnostic=async()=>{
+  if(state.diagStarting)return;
+  state.diagStarting=true;state.diagError="";renderDiagnostics();
+  const f=state.form;
+  try{
+    const run=await api("/api/diagnostics",{method:"POST",body:JSON.stringify({engine_a:{id:f.engineA,level:f.levelA,model_file:f.modelA||undefined},engine_b:{id:f.engineB,level:f.levelB,model_file:f.modelB||undefined}})});
+    state.diagActive=true;await openDiagnostic(run.id);
+  }catch(e){state.diagError=e.message;}
+  finally{state.diagStarting=false;if(state.view==="diagnostics")renderDiagnostics();}
+};
+window.cancelDiagnostic=async()=>{try{await api("/api/diagnostics/"+encodeURIComponent(state.diagRun.id)+"/cancel",{method:"POST"});await openDiagnostic(state.diagRun.id);}catch(e){state.diagError=e.message;renderDiagnostics();}};
+function renderDiagnostics(){
+  if(state.diagRun){renderDiagResult();return;}
+  const valid=state.engines.some(e=>e.available&&e.id===state.form.engineA)&&state.engines.some(e=>e.available&&e.id===state.form.engineB);
+  app.innerHTML=nav()+`<main class="research-shell">
+   <div class="catalog-heading"><div><div class="eyebrow">RESEARCH / POSITION SUITES</div><h1>Position diagnostics</h1><p>Compare tactical accuracy on the same positions. Inspect every result on the board.</p></div><button class="ghost" onclick="goDiagnostics()">Refresh runs</button></div>
+   <section class="benchmark-config">
+    <div class="diag-suite"><div><span class="eyebrow">EXACT TACTICS / V1</span><h2>Mate in one</h2><p>Eight positions · four motifs · both colors. All accepted moves are verified by chess rules, including alternative promotions.</p></div><span class="chip">8 positions</span></div>
+    <div class="comparison-grid">${benchmarkCompetitor("A")}${benchmarkCompetitor("B")}</div>
+    <p class="benchmark-method">This is a narrow tactical check, not a general-strength or Elo estimate. Errors and illegal moves are reported separately from legal missed mates. Each model uses its own selected preset.</p>
+    <p class="err" role="status">${escapeHTML(state.diagError)}</p>
+    <button class="primary" onclick="startDiagnostic()" ${!valid||state.diagStarting||state.diagActive||state.health?.liveGames>0?"disabled":""}>${state.diagStarting?"Starting…":"Run position suite"}</button>
+    <span class="quiet">Runs on your laptop with the chosen engine settings.</span>
+   </section>
+   <section class="benchmark-list"><h2>Saved diagnostics</h2>${state.diagRuns.map(r=>`<button class="benchmark-row" data-diag-id="${escapeHTML(r.id)}"><span><strong>${escapeHTML(r.engine_a.name)} vs ${escapeHTML(r.engine_b.name)}</strong><small>${escapeHTML(r.suite)} · ${r.requested_positions} positions</small></span><span class="chip">${escapeHTML(r.status)}</span><span>→</span></button>`).join("")||'<p class="quiet">No diagnostic runs yet.</p>'}</section>
+  </main>`;
+  for(const side of ["A","B"]){
+    const f=state.form;
+    document.getElementById("benchEng"+side).onchange=e=>{f["engine"+side]=e.target.value;f["model"+side]="";renderDiagnostics();};
+    const model=document.getElementById("benchModel"+side);if(model)model.onchange=e=>f["model"+side]=e.target.value;
+    document.getElementById("benchLevel"+side).onchange=e=>f["level"+side]=Number(e.target.value);
+  }
+  app.querySelectorAll("[data-diag-id]").forEach(btn=>btn.onclick=()=>openDiagnostic(btn.dataset.diagId));
+}
+function diagStatus(x){return {solved:"Solved",missed:"Missed mate",illegal:"Illegal move",error:"Engine error"}[x]||"Not tested";}
+function diagBoard(position){
+  const mode=state.diagBoardMode;
+  const chosen=mode==="before"?null:mode==="expected"?position.expected[0]:position[mode];
+  const map=fenMap(chosen?.fen||position.fen);const move=chosen?.uci||"";
+  const flip=position.side==="black";let html="";
+  for(let i=0;i<64;i++){
+    const rank=flip?Math.floor(i/8):7-Math.floor(i/8),file=flip?7-i%8:i%8,key=rank*8+file,name=sqName(key),piece=map[key];
+    html+=`<div class="diag-square ${(rank+file)%2===0?"diag-dark":"diag-light"} ${[move.slice(0,2),move.slice(2,4)].includes(name)?"diag-highlight":""}" title="${name}">${piece?`<img src="${PIECES[piece]}" alt="${escapeHTML(piece)} ${name}">`:""}</div>`;
+  }
+  return html;
+}
+window.diagSelect=(i)=>{state.diagPosition=i;state.diagBoardMode="before";renderDiagResult();};
+window.diagMode=(m)=>{state.diagBoardMode=m;renderDiagResult();};
+function renderDiagResult(){
+  const r=state.diagRun,s=r.summary,p=r.positions[state.diagPosition],running=["queued","running"].includes(r.status);
+  const motifs=Array.from(new Set(r.positions.map(x=>x.motif)));
+  const label=m=>r.positions.find(x=>x.motif===m)?.title||m;
+  const evidence=p?`<div class="diag-evidence"><div><h3>${escapeHTML(p.title)} · ${escapeHTML(p.side)} to move</h3><div class="diag-board" aria-label="Position replay">${diagBoard(p)}</div><div class="diag-controls">${[["before","Original"],["a","Model A"],["b","Model B"],["expected","Verified mate"]].map(([m,t])=>`<button class="${state.diagBoardMode===m?"primary":"ghost"}" onclick="diagMode('${m}')" ${m==="a"||m==="b"?(!p[m].fen?"disabled":""):""}>${t}</button>`).join("")}</div></div><div class="diag-detail"><span class="eyebrow">REPLAYABLE EVIDENCE</span><h2>${escapeHTML(p.id)}</h2><p>Accepted mates: <strong>${p.expected.map(x=>escapeHTML(x.san)).join(", ")}</strong></p>
+    ${["a","b"].map(k=>`<article class="diag-outcome"><strong>${k.toUpperCase()} · ${escapeHTML(diagStatus(p[k].status))}</strong><p>${escapeHTML(p[k].san||p[k].uci||p[k].error||"No move")}</p><small>${p[k].elapsed_ms==null?"—":Math.round(p[k].elapsed_ms)+" ms"}</small></article>`).join("")}
+    <p class="quiet">FEN</p><code>${escapeHTML(p.fen)}</code>
+    ${[p.a,p.b].some(x=>x.status==="missed")?'<p class="benchmark-method">A legal move missed a verified mate. Re-run this motif with more search; inspect policy or search behavior before attributing the miss to model weights.</p>':""}
+    ${[p.a,p.b].some(x=>["illegal","error"].includes(x.status))?'<p class="benchmark-method">Investigate move encoding, legal masking or engine configuration before drawing a strength conclusion.</p>':""}
+   </div></div>`:"";
+  app.innerHTML=nav()+`<main class="research-shell">
+   <div class="catalog-heading"><div><div class="eyebrow">DIAGNOSTIC RUN</div><h1>Tactical evidence</h1><p>${escapeHTML(r.engine_a.name)} vs ${escapeHTML(r.engine_b.name)} · ${escapeHTML(r.suite)}</p></div><span class="chip">${escapeHTML(r.status)}</span></div>
+   <section class="benchmark-result"><div class="diag-progress"><strong>${r.positions.length} / ${r.requested_positions} positions</strong><progress value="${r.positions.length}" max="${r.requested_positions}"></progress></div><div class="benchmark-metrics diag-metrics">${["a","b"].map(k=>`<article><span>Model ${k.toUpperCase()} · solved</span><strong>${s[k].solved}/${s[k].tested}</strong><small>${s[k].missed} missed · ${s[k].illegal} illegal · ${s[k].error} errors</small></article>`).join("")}</div>
+   <div class="diag-motif"><h3>By tactical motif</h3>${motifs.map(m=>`<div class="diag-motif-row"><strong>${escapeHTML(label(m))}</strong>${["a","b"].map(k=>{const x=s[k].by_motif[m];const total=Object.values(x).reduce((a,b)=>a+b,0);return `<span>${k.toUpperCase()} ${x.solved}/${total}</span>`;}).join("")}</div>`).join("")||'<p class="quiet">Waiting for results.</p>'}</div>
+   <p class="quiet">Observed results for this exact suite and presets only; not an Elo measurement.</p>
+   <div class="hero-actions"><button class="ghost" onclick="newDiagnostic()">Back to runs</button>${running?`<button class="ghost" onclick="cancelDiagnostic()" ${r.cancel_requested?"disabled":""}>Cancel run</button>`:""}<a class="ghost benchmark-link" href="/api/diagnostics/${encodeURIComponent(r.id)}" download="chesslab-diagnostic-${escapeHTML(r.id)}.json">Download evidence JSON</a></div><p class="err" role="status">${escapeHTML(state.diagError||r.error||"")}</p></section>
+   ${p?`<section class="benchmark-result"><h2>Inspect positions</h2><div class="diag-position-list">${r.positions.map((x,i)=>`<button class="ghost ${i===state.diagPosition?"selected":""}" onclick="diagSelect(${i})">${escapeHTML(x.title)} · ${escapeHTML(x.side)} <small>A: ${escapeHTML(diagStatus(x.a.status))} · B: ${escapeHTML(diagStatus(x.b.status))}</small></button>`).join("")}</div>${evidence}</section>`:""}
+  </main>`;
 }
 function benchmarkRunList() {
   return `<div class="benchmark-list"><h2>Saved runs</h2>

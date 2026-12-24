@@ -34,7 +34,7 @@ A browser-based laboratory for chess-engine researchers: compare models, underst
 - Acceptance: run paired matches without leaving a browser open; a failed/cancelled run is clearly labeled; rerun with identical specification; scores match raw completed outcomes.
 
 ### 3 — Diagnostics and improvement
-- [ ] Position-suite analysis: tactical tests, endgames, opening and middlegame categories, outlier positions.
+- [ ] Position-suite analysis: exact 8-position mate-in-one v1 suite, per-motif outcomes and board replay implemented. Broader tactics, endgames, opening/middlegame and reference-engine analysis later.
 - [ ] Inspect model policy/value, candidate moves, search statistics where an adapter exposes them; label unavailable metrics.
 - [ ] Contrast model A vs B and a fixed reference: errors, missed tactics, material/phase-specific performance, examples with board replay.
 - [ ] Explain findings and propose targeted experiments; never claim a fix automatically improves strength.
@@ -67,3 +67,7 @@ Training new models, public arbitrary-binary execution, publishing private weigh
 ## Benchmark feature status — 24 December 2026
 - Local color-paired job runner, exact independent checkpoint inputs, artifact SHA-256, preset metadata, persistent run manifests, cancellation and resource conflict safeguards. Initial position only; no calibrated Elo/strength claim.
 - Test verification: all 19 Python tests and frontend test passed, including mock wins, draws/exclusions, persistence and cancellation. Headless Chrome drove a real two-game, CPU-only Stockfish benchmark. Both hit the 40-ply limit and were correctly excluded, no errors. No GPU/model training or original saved-game modification. Full SONOX benchmark, multi-user worker isolation, opening suites, and diagnostics remain pending.
+
+## Diagnostic feature status - 24 December 2026
+- Added exact tactical suite (4 motifs mirrored across colors), independent competitors, rules-verified accepted mates, saved JSON evidence, per-position replay, legal-miss vs illegal/error separation, and cancellation/resource conflict safeguards. The suite is not an Elo measure or general engine-strength claim.
+- Verified 24 Python tests and frontend test. Headless browser used CPU-only Stockfish on both sides (8/8 each), exercised replay of a verified mate and black position, checked responsive layout, and reran the earlier benchmark. No model training or heavy GPU tasks. Real SONOX diagnostics and broader suites are unverified/deferred.
