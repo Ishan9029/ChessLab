@@ -108,8 +108,16 @@ def summarize(games):
             "average_move_ms": {s: 1000 * elapsed[s] / moves[s] if moves[s] else None for s in moves}}
 
 
-def play_one(a, b, a_white, index, max_plies, cancel, seat_factory, progress=lambda ply: None):
+def play_one(a, b, a_white, index, max_plies, cancel, seat_factory, progress=lambda ply: None, observe=lambda position: None):
     board = chess.Board()
+    last_san = None
+    def position():
+        return {"game": index, "a_color": "white" if a_white else "black",
+                "fen": board.fen(), "ply": board.ply(),
+                "last_move": board.peek().uci() if board.move_stack else None,
+                "last_san": last_san, "turn": "white" if board.turn else "black",
+                "check": board.is_check()}
+    observe(position())
     seats = {}
     moves = {"a": 0, "b": 0}
     duration = {"a": 0.0, "b": 0.0}
@@ -138,8 +146,10 @@ def play_one(a, b, a_white, index, max_plies, cancel, seat_factory, progress=lam
                 raise Cancelled()
             if chosen.move not in board.legal_moves:
                 raise EngineUnavailable(f"Competitor {side.upper()} returned an illegal move")
+            last_san = board.san(chosen.move)
             board.push(chosen.move)
             moves[side] += 1
+            observe(position())
             if len(board.move_stack) % 10 == 0:
                 progress(len(board.move_stack))
         final = board.outcome(claim_draw=True)
@@ -166,7 +176,7 @@ def play_one(a, b, a_white, index, max_plies, cancel, seat_factory, progress=lam
                        Black=b["name"] if a_white else a["name"], Result=result)
     return {"game": index, "a_color": "white" if a_white else "black", "outcome": outcome,
             "reason": reason, "result": result, "plies": len(board.move_stack), "moves": moves,
-            "elapsed_seconds": duration, "pgn": pgn.accept(chess.pgn.StringExporter(headers=True, variations=False, comments=False))}
+            "elapsed_seconds": duration, "position": position(), "pgn": pgn.accept(chess.pgn.StringExporter(headers=True, variations=False, comments=False))}
 
 
 class BenchmarkManager:
@@ -177,6 +187,7 @@ class BenchmarkManager:
         self.lock = threading.Lock()
         self._active = None
         self._cancel = None
+        self._live_position = None
 
     @property
     def active(self):
@@ -204,6 +215,10 @@ class BenchmarkManager:
             if not path.is_file():
                 raise KeyError(run_id)
             record = json.loads(path.read_text(encoding="utf-8"))
+            if self._active == record["id"] and self._live_position:
+                record["spectator"] = dict(self._live_position)
+                record["current_game"] = self._live_position["game"]
+                record["current_ply"] = self._live_position["ply"]
             record["cancel_requested"] = bool(self._active == record["id"] and self._cancel and self._cancel.is_set())
             if record["status"] in ("queued", "running") and self._active != record["id"]:
                 record["status"] = "interrupted"
@@ -231,6 +246,7 @@ class BenchmarkManager:
             run_id = str(uuid4())
             cancel = threading.Event()
             self._active, self._cancel = run_id, cancel
+            self._live_position = None
         record = {"id": run_id, "created_at": now(), "finished_at": None, "status": "queued",
                   "engine_a": a, "engine_b": b, "requested_games": req.games, "max_plies": req.max_plies,
                   "protocol": "Starting position, alternate colors, independent chosen strength preset; not a fixed-compute Elo test",
@@ -297,14 +313,19 @@ class BenchmarkManager:
                     raise Cancelled()
                 record["current_game"], record["current_ply"] = i, 0
                 self._write(record)
+                def observe(position):
+                    # Each snapshot is a new immutable dict. No disk write on every ply.
+                    with self.lock:
+                        self._live_position = position
                 def progress(ply):
                     record["current_ply"] = ply
                     self._write(record)
                 game = play_one(record["engine_a"], record["engine_b"], i % 2 == 1, i, record["max_plies"],
-                                cancel, factory, progress)
+                                cancel, factory, progress, observe)
                 for path in paths.values():
                     check_artifact(path)
                 record["games"].append(game)
+                record["spectator"] = game["position"]
                 record["summary"] = summarize(record["games"])
                 record["current_ply"] = game["plies"]
                 self._write(record)
@@ -326,3 +347,4 @@ class BenchmarkManager:
             finally:
                 with self.lock:
                     self._active = self._cancel = None
+                    self._live_position = None

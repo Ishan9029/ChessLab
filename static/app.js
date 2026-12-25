@@ -38,6 +38,7 @@ const state = {
     colors: "a_white",
   },
   game: null,
+  gamePaint: null, gamePending: null, gameFlip: null, spectatorPaint: null, benchmarkRequest: 0,
   ws: null,
   sel: null,
   promo: null,
@@ -115,6 +116,8 @@ function evalWhiteWinning(ev) {
 }
 
 function isFlipped(g) {
+  if (g.orientation != null) return g.orientation === "black";
+  if (state.game === g && state.gameFlip != null) return state.gameFlip;
   if (g.humanColor === "black") return true;
   if (g.players?.black?.kind === "human" && g.players?.white?.kind !== "human") return true;
   return !!(g.autoRotate && g.turn === "black");
@@ -153,11 +156,15 @@ function nav() {
 
 function goHome() {
   if (state.ws) { state.ws.close(); state.ws = null; }
+  stopBenchmarkPolling();
+  state.gamePaint = null;
   state.view = "home";
   loadMeta().then(render);
 }
 
 function goHistory() {
+  if (state.ws) { alert("Leave the current game before opening History."); return; }
+  stopBenchmarkPolling();
   api("/api/games").then((d) => {
     state.history = d.games || [];
     state.view = "history";
@@ -222,6 +229,8 @@ function renderHome() {
 }
 
 function goCatalog() {
+  if (state.ws) { alert("Leave the current game before opening Models."); return; }
+  stopBenchmarkPolling();
   state.view = "catalog";
   loadMeta().then(render).catch(e => {
     app.innerHTML = nav() + `<main class="research-shell"><p class="err">${escapeHTML(e.message)}</p></main>`;
@@ -262,6 +271,7 @@ function renderCatalog() {
 function stopBenchmarkPolling() {
   if (state.benchmarkTimer) clearTimeout(state.benchmarkTimer);
   state.benchmarkTimer = null;
+  state.benchmarkRequest++;
 }
 function benchmarkInProgress(run) {
   return run && ["queued","running"].includes(run.status);
@@ -288,17 +298,22 @@ window.goBenchmarks = goBenchmarks;
 window.newBenchmark = () => { stopBenchmarkPolling(); state.benchmarkRun = null; goBenchmarks(); };
 async function openBenchmark(id) {
   stopBenchmarkPolling();
+  const request = state.benchmarkRequest;
   try {
     const run = await api("/api/benchmarks/" + encodeURIComponent(id));
-    if (state.view !== "benchmarks") return;
+    if (state.view !== "benchmarks" || request !== state.benchmarkRequest) return;
     state.benchmarkRun = run;
     state.benchmarkError = "";
     renderBenchmarks();
-    if (benchmarkInProgress(run)) state.benchmarkTimer = setTimeout(() => openBenchmark(id), 1500);
+    if (benchmarkInProgress(run)) state.benchmarkTimer = setTimeout(() => openBenchmark(id), 650);
     else state.benchmarkActive = false;
   } catch (e) {
+    if (request !== state.benchmarkRequest) return;
     state.benchmarkError = e.message;
-    if (state.view === "benchmarks") renderBenchmarks();
+    if (state.view === "benchmarks") {
+      renderBenchmarks();
+      if (benchmarkInProgress(state.benchmarkRun)) state.benchmarkTimer = setTimeout(() => openBenchmark(id), 1800);
+    }
   }
 }
 window.openBenchmark = openBenchmark;
@@ -345,7 +360,7 @@ function benchmarkCompetitor(side) {
 function stopDiagPolling(){if(state.diagTimer)clearTimeout(state.diagTimer);state.diagTimer=null;}
 async function goDiagnostics(){
   if(state.ws){alert("Leave the current game before opening diagnostics.");return;}
-  stopDiagPolling();state.view="diagnostics";state.diagError="";
+  stopBenchmarkPolling();stopDiagPolling();state.view="diagnostics";state.diagError="";
   try{
     await loadMeta();const data=await api("/api/diagnostics");state.diagRuns=data.runs;state.diagActive=data.active;
     if(state.view!=="diagnostics")return;
@@ -463,6 +478,20 @@ function renderBenchmarks() {
   document.getElementById("benchPlies").onchange=e=>{state.benchmarkPlies=Number(e.target.value);};
   app.querySelectorAll("[data-run-id]").forEach(btn=>btn.onclick=()=>openBenchmark(btn.dataset.runId));
 }
+function spectatorHTML(r) {
+  const p = r.spectator;
+  if (!p) return '<section class="benchmark-result spectator-section"><div class="eyebrow">SPECTATOR</div><h2>Waiting for the first position</h2><p class="quiet">New runs show the actual board as the engines play. Older runs may not have position snapshots.</p></section>';
+  const white = p.a_color === "white" ? r.engine_a : r.engine_b;
+  const black = p.a_color === "white" ? r.engine_b : r.engine_a;
+  const live = benchmarkInProgress(r);
+  return `<section class="benchmark-result spectator-section"><div class="section-heading"><div><div class="eyebrow">SPECTATOR / GAME ${p.game} OF ${r.requested_games}</div><h2>${live?"Live board":"Last recorded position"}</h2></div><span class="chip ${live?"live-indicator":""}">${live?"LIVE":"FINISHED"}</span></div>
+    <div class="spectator-grid"><div class="spectator-boardcol"><div class="spectator-player"><span class="color-token black-token"></span><strong>${escapeHTML(black.name)}</strong><small>Black / ${p.a_color==="black"?"A":"B"}</small></div>
+      ${renderBoard({fen:p.fen,lastMove:p.last_move,check:p.check,turn:p.turn,orientation:"white"},false)}
+      <div class="spectator-player"><span class="color-token white-token"></span><strong>${escapeHTML(white.name)}</strong><small>White / ${p.a_color==="white"?"A":"B"}</small></div></div>
+    <div class="spectator-details"><div class="eyebrow">POSITION</div><strong class="spectator-ply">Ply ${p.ply}</strong><p>${live?escapeHTML(p.turn)+" to move":"Final snapshot"}</p>
+      <div class="last-move-label"><span>Last move</span><strong>${escapeHTML(p.last_san||"Starting position")}</strong><small>${p.last_move?escapeHTML(p.last_move.slice(0,2))+" to "+escapeHTML(p.last_move.slice(2,4)):""}</small></div>
+      <div class="spectator-progress"><strong>${r.games.length} / ${r.requested_games} recorded</strong><progress max="${r.requested_games}" value="${r.games.length}"></progress>${live?`<button class="ghost" onclick="cancelBenchmark()" ${r.cancel_requested?"disabled":""}>${r.cancel_requested?"Cancellation requested":"Cancel after current search"}</button>`:""}</div><p class="quiet">Tracks the authoritative game position without affecting engine search. Fast games may advance several moves between updates.</p></div></div></section>`;
+}
 function renderBenchmarkResult(){
   const r=state.benchmarkRun,s=r.summary,active=benchmarkInProgress(r),attempts=r.games.length;
   const percent=n=>n==null?"—":(n*100).toFixed(1)+"%";
@@ -473,8 +502,17 @@ function renderBenchmarkResult(){
   const segments=[{k:"a",label:"A wins",n:s.a_wins},{k:"draw",label:"Draws",n:s.draws},{k:"b",label:"B wins",n:s.b_wins},{k:"excluded",label:"Excluded",n:excluded}];
   const latencyMax=Math.max(s.average_move_ms.a||0,s.average_move_ms.b||0,1);
   const fingerprint=(e)=>`<article class="manifest-competitor"><h3>${escapeHTML(e.name)}</h3><p>Preset: ${escapeHTML(e.preset.label)}</p><p>${escapeHTML(e.artifact.filename)} · ${(e.artifact.size_bytes/1024/1024).toFixed(1)} MiB</p><code>${escapeHTML(e.artifact.sha256||"Fingerprint pending")}</code></article>`;
+  const renderKey = JSON.stringify([r,state.benchmarkError]);
+  if (state.spectatorRenderKey===renderKey && app.querySelector(".spectator-section")) return;
+  state.spectatorRenderKey=renderKey;
+  const previous = state.spectatorPaint;
+  const current = r.spectator ? {id:r.id+":"+r.spectator.game,fen:r.spectator.fen,ply:r.spectator.ply,lastMove:r.spectator.last_move,flip:false} : null;
+  const oldBoard = app.querySelector(".spectator-section .board");
+  const sameBoard = oldBoard && previous && current && previous.id===current.id && previous.fen===current.fen;
+  const expanded = app.querySelector(".benchmark-result details")?.open;
   app.innerHTML=nav()+`<main class="research-shell benchmarks">
     <div class="catalog-heading"><div><div class="eyebrow">BENCHMARK RUN</div><h1>Comparison results</h1><p>${escapeHTML(r.engine_a.name)} vs ${escapeHTML(r.engine_b.name)}</p></div><button class="ghost" onclick="newBenchmark()">Back to runs</button></div>
+    ${spectatorHTML(r)}
     <section class="benchmark-result"><div class="section-heading"><div><div class="eyebrow">PROGRESS</div><h2>${attempts} / ${r.requested_games} games recorded</h2></div><span class="chip">${escapeHTML(r.status)}</span></div>
       <progress max="100" value="${pct}">${pct}%</progress>
       ${active?`<p class="quiet">Current game ${r.current_game||"—"} · ply ${r.current_ply} · refreshes automatically</p><button class="ghost" onclick="cancelBenchmark()" ${r.cancel_requested?"disabled":""}>${r.cancel_requested?"Cancellation requested":"Cancel after current search"}</button>`:""}
@@ -497,9 +535,16 @@ function renderBenchmarkResult(){
     <section class="benchmark-result"><details><summary>Run configuration and artifact fingerprints</summary><div class="comparison-grid manifest-grid">${fingerprint(r.engine_a)}${fingerprint(r.engine_b)}</div><p class="quiet">SHA-256 identifies the selected checkpoint or primary engine binary at run start. Additional UCI resources, opening suites, seeds, and hardware metadata will be added in a later reproducibility release.</p></details></section>
     <section class="benchmark-result"><h2>Game results</h2><div class="table-scroll"><table class="benchmark-table"><thead><tr><th>Game</th><th>A color</th><th>Outcome</th><th>Plies</th><th>Reason</th></tr></thead><tbody>${r.games.map(g=>`<tr><td>${g.game}</td><td>${escapeHTML(g.a_color)}</td><td>${escapeHTML(labels[g.outcome]||g.outcome)}</td><td>${g.plies}</td><td>${escapeHTML(g.reason)}</td></tr>`).join("")||'<tr><td colspan="5">Waiting for the first game</td></tr>'}</tbody></table></div></section>
     <p class="err" role="status">${escapeHTML(state.benchmarkError)}</p></main>`;
+  const board = app.querySelector(".spectator-section .board");
+  if (sameBoard && board) board.replaceWith(oldBoard);
+  else if (board) animateMove(board,previous,current);
+  state.spectatorPaint = current;
+  if (expanded) app.querySelector(".benchmark-result details").open = true;
 }
 
 window.openSetup = (mode) => {
+  if (state.ws) { alert("Leave the current game before starting another one."); return; }
+  stopBenchmarkPolling();
   state.setupMode = mode;
   state.view = "setup";
   render();
@@ -652,21 +697,28 @@ window.startGame = startGame;
 
 function connectGame(id, snap) {
   state.game = snap;
+  state.gamePaint = null; state.gamePending = null; state.gameFlip = null; state.promo = null;
   state.sel = null;
   state.view = "game";
   const proto = location.protocol === "https:" ? "wss" : "ws";
   const ws = new WebSocket(`${proto}://${location.host}/ws/games/${id}`);
   state.ws = ws;
+  ws.onopen = () => { if (state.ws === ws) { state.gamePaint=null; renderGame(); } };
   ws.onmessage = (ev) => {
+    if (state.ws !== ws || state.view !== "game") return;
     const msg = JSON.parse(ev.data);
+    if (msg.type !== "state" && msg.type !== "error") return;
+    const oldPly = state.game.livePly;
     if (msg.type === "error") {
+      state.gamePending = null;
       state.game = { ...state.game, ...msg, error: msg.message || msg.error };
     } else {
       state.game = msg;
+      if (msg.livePly !== oldPly) { state.gamePending = null; state.sel = null; state.promo = null; }
     }
     renderGame();
   };
-  ws.onclose = () => {};
+  ws.onclose = () => { if (state.ws === ws && state.view === "game") { state.gamePending = null; state.game.error = "Connection closed. Return home to start a new game."; renderGame(); } };
   renderGame();
 }
 
@@ -680,37 +732,66 @@ function renderBoard(g, interactive) {
   const last = g.lastMove;
   const from = last ? nameToSq(last.slice(0, 2)) : -1;
   const to = last ? nameToSq(last.slice(2, 4)) : -1;
-  const legal = new Set(g.legalUci || []);
+  const legal = new Set(interactive && canPlay(g) ? g.legalUci || [] : []);
   const order = [];
   for (let r = 7; r >= 0; r--) for (let f = 0; f < 8; f++) order.push(flipped ? (7 - r) * 8 + (7 - f) : r * 8 + f);
-  let html = `<div class="board">`;
+  let html = `<div class="board ${interactive?"play-board":"read-only-board"}" aria-label="${interactive?"Chess game board":"Spectator chess board"}">`;
   for (const i of order) {
     const light = ((Math.floor(i / 8) + (i % 8)) % 2) === 1;
     const cls = [
       "sq", light ? "light" : "dark",
       i === from || i === to ? "last" : "",
-      state.sel === i ? "sel" : "",
-      g.check && map[i] && map[i].toLowerCase() === "k" ? "check" : "",
+      interactive && state.sel === i ? "sel" : "",
+      g.check && map[i] === (g.fen.split(" ")[1]==="w"?"K":"k") ? "check" : "",
     ].join(" ");
     const p = map[i];
     const name = sqName(i);
     let inner = p ? `<img class="piece" src="${PIECES[p]}" alt="${p}" draggable="false">` : "";
-    if (state.sel != null) {
+    if (interactive && state.sel != null) {
       const u = sqName(state.sel) + name;
       const uq = u + "q";
       if (legal.has(u) || legal.has(uq) || [...legal].some((x) => x.startsWith(u))) {
-        if (!p) inner += `<span class="dot"></span>`;
+        inner += p ? `<span class="capture-dot"></span>` : `<span class="dot"></span>`;
       }
     }
-    html += `<div class="${cls}" data-sq="${i}" onclick="onSq(${i})">${inner}</div>`;
+    const rank = Math.floor(i/8), file = i%8;
+    if (file === (flipped?7:0)) inner += `<span class="board-coord rank">${rank+1}</span>`;
+    if (rank === (flipped?7:0)) inner += `<span class="board-coord file">${name[0]}</span>`;
+    const label = name + (p ? " "+p : " empty");
+    html += interactive
+      ? `<button type="button" class="${cls}" data-sq="${i}" aria-label="${label}" onclick="onSq(${i})">${inner}</button>`
+      : `<div class="${cls}" data-sq="${i}" aria-label="${label}">${inner}</div>`;
   }
   html += `</div>`;
   return html;
 }
 
+function canPlay(g) {
+  return state.ws?.readyState === 1 && g.status === "playing" && g.viewPly === g.livePly &&
+    g.players?.[g.turn]?.kind === "human" && state.gamePending == null;
+}
+function animateMove(board, before, after) {
+  if (!before || !after || before.id !== after.id || after.ply !== before.ply+1 || !after.lastMove ||
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  const from = nameToSq(after.lastMove.slice(0,2)), to = nameToSq(after.lastMove.slice(2,4));
+  function slide(a,b) {
+    const source=board.querySelector(`[data-sq="${a}"]`), dest=board.querySelector(`[data-sq="${b}"]`);
+    const piece=dest?.querySelector(".piece");
+    if (!source || !piece || !piece.animate) return;
+    const r=source.getBoundingClientRect(), d=dest.getBoundingClientRect();
+    dest.classList.add("animating");
+    const anim=piece.animate([{transform:`translate(${r.x-d.x}px,${r.y-d.y}px)`},{transform:"translate(0,0)"}],
+      {duration:190,easing:"cubic-bezier(.2,.75,.2,1)"});
+    anim.onfinish=anim.oncancel=()=>dest.classList.remove("animating");
+  }
+  slide(from,to);
+  const previous=fenMap(before.fen);
+  if (previous[from]?.toLowerCase()==="k" && Math.abs(to-from)===2)
+    slide(to>from?from+3:from-4,to>from?from+1:from-1);
+}
 window.onSq = (i) => {
   const g = state.game;
-  if (!g || g.status !== "playing") return;
+  if (!g || !canPlay(g)) return;
   const legal = g.legalUci || [];
   if (!legal.length) return;
   if (state.sel == null) {
@@ -723,24 +804,42 @@ window.onSq = (i) => {
   const to = sqName(i);
   const matches = legal.filter((u) => u.startsWith(from + to));
   state.sel = null;
-  if (!matches.length) { renderGame(); return; }
+  if (!matches.length) { if (legal.some(u=>nameToSq(u.slice(0,2))===i)) state.sel=i; renderGame(); return; }
   if (matches.length > 1) {
     state.promo = { matches };
     renderGame();
     return;
   }
+  state.gamePending = matches[0];
   send({ type: "move", uci: matches[0] });
+  renderGame();
 };
 
-window.promote = (uci) => { state.promo = null; send({ type: "move", uci }); };
+window.promote = (uci) => { state.promo = null; state.gamePending = uci; send({ type: "move", uci }); renderGame(); };
+window.flipGame = () => { state.gameFlip = !isFlipped(state.game); renderGame(); };
 
 function renderGame() {
   const g = state.game;
   if (!g) return;
+  const next = {id:g.id,fen:g.fen,ply:g.viewPly,lastMove:g.lastMove,flip:isFlipped(g)};
+  const key = JSON.stringify([g.id,g.fen,g.viewPly,g.livePly,g.status,g.statusText,g.endReason,g.evalOn,
+    g.turn,next.flip,state.sel,state.promo,state.gamePending,g.legalUci,g.moveLog,state.ws?.readyState]);
+  const previous = state.gamePaint;
+  const existing = app.querySelector(".game-wrap");
+  if (existing && previous?.key === key) {
+    // Clock and engine telemetry snapshots never replace the board, move list, or focus.
+    updateGameTelemetry(g);
+    return;
+  }
+  const scroll = app.querySelector(".moves")?.scrollTop || 0;
+  const oldBoard = existing?.querySelector(".board");
+  const samePosition = previous && previous.id===next.id && previous.fen===next.fen && previous.flip===next.flip;
+  const preserveBoard = samePosition && previous?.sel===state.sel && previous?.pending===state.gamePending &&
+    previous?.legal===JSON.stringify(g.legalUci) && previous?.play===canPlay(g);
   const fill = evalFill(g.eval);
   const whiteWin = evalWhiteWinning(g.eval);
   const lab = evalLabel(g.eval);
-  const evalHtml = g.evalOn ? `<div><div class="evalbar">
+  const evalHtml = g.evalOn ? `<div class="eval-slot"><div class="evalbar">
       <div class="black" style="flex:${100-fill} 1 0">${whiteWin ? "" : `<span class="lab">${lab}</span>`}</div>
       <div class="white" style="flex:${fill} 1 0">${whiteWin ? `<span class="lab">${lab}</span>` : ""}</div>
     </div></div>` : "";
@@ -749,13 +848,13 @@ function renderGame() {
   for (let i = 0; i < moves.length; i += 2) {
     const n = i / 2 + 1;
     moveHtml += `<div>${n}.
-      <button class="${g.viewPly===i+1?"on":""}" onclick="viewPly(${i+1})">${moves[i].san}</button>
-      ${moves[i+1] ? `<button class="${g.viewPly===i+2?"on":""}" onclick="viewPly(${i+2})">${moves[i+1].san}</button>` : ""}
+      <button class="${g.viewPly===i+1?"on":""}" onclick="viewPly(${i+1})">${escapeHTML(moves[i].san)}</button>
+      ${moves[i+1] ? `<button class="${g.viewPly===i+2?"on":""}" onclick="viewPly(${i+2})">${escapeHTML(moves[i+1].san)}</button>` : ""}
     </div>`;
   }
   const overlay = g.status !== "playing" ? `<div class="overlay"><div class="box">
-    <h2>${g.statusText || "Game over"}</h2>
-    <p>${g.endReason || ""}</p>
+    <h2>${escapeHTML(g.statusText || "Game over")}</h2>
+    <p>${escapeHTML(g.endReason || "")}</p>
     <button class="primary" onclick="goHome()">Home</button>
   </div></div>` : "";
   const promo = state.promo ? `<div class="overlay"><div class="box"><h2>Promote</h2>
@@ -767,29 +866,61 @@ function renderGame() {
   </div></div>` : "";
 
   app.innerHTML = nav() + `
-    <div class="game-wrap">
-      ${evalHtml}
-      <div class="board-col">
+    <main class="game-wrap">
+      <div class="game-board-panel">
+      <div class="game-heading"><div><div class="eyebrow">PLAY / ARENA</div><h1>${g.mode==="pass_and_play"?"Local chess":g.mode==="arena"?"Engine arena":"Play vs computer"}</h1></div><button class="ghost" onclick="flipGame()">Flip board</button></div>
+      <div class="game-board-row ${g.evalOn?"with-eval":""}">${evalHtml}<div class="board-col">
         ${playerBar(g, isFlipped(g) ? "white" : "black")}
         ${renderBoard(g, true)}
         ${playerBar(g, isFlipped(g) ? "black" : "white")}
+      </div></div>
+      <div class="game-status"><span class="chip">${g.viewPly!==g.livePly?"REPLAY":g.status!=="playing"?"FINISHED":state.gamePending?"MOVE SENT":escapeHTML(g.turn.toUpperCase())+" TO MOVE"}</span>
+      <span>${g.lastMove?"Last: "+escapeHTML(g.moveLog?.[g.viewPly-1]?.san||g.lastMove)+" ("+escapeHTML(g.lastMove.slice(0,2))+" to "+escapeHTML(g.lastMove.slice(2,4))+")":"Starting position"}</span></div>
       </div>
-      <div class="side">
-        <h3>Moves</h3>
+      <aside class="side game-side">
+        <div class="section-heading"><div><div class="eyebrow">GAME RECORD</div><h2>Moves</h2></div><span class="chip">${g.livePly} ${g.livePly===1?"ply":"plies"}</span></div>
         <div class="moves">${moveHtml || "<span class='note'>No moves yet</span>"}</div>
         <div class="think">${escapeHTML(g.thinking || "")}</div>
         <div class="err">${escapeHTML(g.error || "")}</div>
-        <div class="row-btns">
-          <button class="ghost" onclick="viewPly(${(g.viewPly||0)-1})">◀</button>
-          <button class="ghost" onclick="viewPly(${(g.viewPly||0)+1})">▶</button>
+        <div class="row-btns replay-buttons">
+          <button class="ghost" aria-label="Previous move" ${g.viewPly<=0?"disabled":""} onclick="viewPly(${(g.viewPly||0)-1})">◀</button>
+          <button class="ghost" aria-label="Next move" ${g.viewPly>=g.livePly?"disabled":""} onclick="viewPly(${(g.viewPly||0)+1})">▶</button>
+          <button class="ghost" onclick="viewPly(${g.livePly})">Live</button>
           <button class="ghost" onclick="send({type:'set_eval',on:${!g.evalOn}})">${g.evalOn?"Hide eval":"Show eval"}</button>
         </div>
         <div class="row-btns">
           <button class="ghost" onclick="send({type:'resign'})">Resign</button>
           <button class="ghost" onclick="goHome()">Leave</button>
         </div>
-      </div>
-    </div>${overlay}${promo}`;
+      </aside>
+    </main>${overlay}${promo}`;
+  const board = app.querySelector(".play-board");
+  if (preserveBoard && oldBoard && board) board.replaceWith(oldBoard);
+  else if (board) animateMove(board,previous,next);
+  const list=app.querySelector(".moves");
+  if (list) list.scrollTop=g.viewPly===g.livePly ? list.scrollHeight : scroll;
+  state.gamePaint = {...next,key,sel:state.sel,pending:state.gamePending,legal:JSON.stringify(g.legalUci),play:canPlay(g)};
+  updateGameTelemetry(g);
+}
+
+function updateGameTelemetry(g) {
+  for (const color of ["white","black"]) {
+    const clock=app.querySelector(`[data-clock="${color}"]`);
+    if (clock) { const value=g.clocks?.[color]||0; clock.textContent=clockFmt(value);
+      clock.classList.toggle("active",g.turn===color);
+      clock.classList.toggle("low",value<30); }
+  }
+  const think=app.querySelector(".game-side .think"), err=app.querySelector(".game-side .err");
+  if (think) think.textContent=g.status==="playing" && g.players?.[g.turn]?.kind==="engine" ?
+    (g.thinking || (g.players[g.turn].name+" is thinking...")) : (g.thinking||"");
+  if (err) err.textContent=g.error||"";
+  const bar=app.querySelector(".game-wrap .evalbar");
+  if (bar) {
+    const fill=evalFill(g.eval), white=evalWhiteWinning(g.eval), label=g.eval?evalLabel(g.eval):"-";
+    const blackEl=bar.querySelector(".black"), whiteEl=bar.querySelector(".white");
+    blackEl.style.flex=(100-fill)+" 1 0"; whiteEl.style.flex=fill+" 1 0";
+    blackEl.textContent=white?"":label; whiteEl.textContent=white?label:"";
+  }
 }
 
 function playerBar(g, color) {
@@ -797,7 +928,7 @@ function playerBar(g, color) {
   const clock = g.clocks?.[color] || 0;
   return `<div class="playerbar">
     <strong>${escapeHTML(name)}</strong>
-    <span class="clock ${g.turn===color?"active":""} ${clock<30?"low":""}">${clockFmt(clock)}</span>
+    <span data-clock="${color}" class="clock ${g.turn===color?"active":""} ${clock<30?"low":""}">${clockFmt(clock)}</span>
   </div>`;
 }
 

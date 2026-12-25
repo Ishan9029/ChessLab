@@ -161,3 +161,58 @@ def test_claimed_repetition_is_a_scored_draw():
     assert game["result"]=="1/2-1/2"
     summary=bench.summarize([game])
     assert summary["draws"]==1 and summary["a_score"]==summary["b_score"]==.5
+
+def test_spectator_positions_are_legal_and_pgn_consistent():
+    import io
+    frames = []
+    game = bench.play_one(competitor("A"), competitor("B"), False, 2, 20,
+                          threading.Event(), factory(ScriptedPlayer), observe=frames.append)
+    assert [f["ply"] for f in frames] == [0,1,2,3,4]
+    board = chess.Board()
+    assert frames[0]["fen"] == board.fen()
+    for frame in frames[1:]:
+        move = chess.Move.from_uci(frame["last_move"])
+        assert move in board.legal_moves
+        assert board.san(move) == frame["last_san"]
+        board.push(move)
+        assert frame["fen"] == board.fen()
+        assert frame["check"] == board.is_check()
+        assert frame["a_color"] == "black"
+    assert game["position"] == frames[-1]
+    replay = chess.pgn.read_game(io.StringIO(game["pgn"]))
+    assert replay.end().board().fen() == frames[-1]["fen"]
+
+
+def test_live_spectator_snapshot_before_benchmark_finishes(monkeypatch, tmp_path):
+    p = tmp_path / "model"
+    p.write_bytes(b"model")
+    monkeypatch.setattr(bench, "resolve", lambda spec: (competitor(spec.model_file), p))
+    entered = threading.Event()
+    release = threading.Event()
+    class WaitingPlayer(ScriptedPlayer):
+        def choose_move(self, board, level, **kwargs):
+            if board.ply() == 1:
+                entered.set()
+                release.wait(timeout=5)
+            return super().choose_move(board, level, **kwargs)
+    bm = bench.BenchmarkManager(tmp_path / "runs", seat_factory=factory(WaitingPlayer))
+    req = bench.BenchmarkRequest(engine_a={"id":"alphazero","model_file":"A","level":0},
+                                 engine_b={"id":"alphazero","model_file":"B","level":0}, games=2)
+    run = bm.start(req)
+    try:
+        assert entered.wait(timeout=3)
+        live = bm.get(run["id"])
+        assert live["status"] == "running"
+        assert live["current_ply"] == 1
+        assert live["spectator"]["last_move"] == "f2f3"
+        assert live["spectator"]["game"] == 1
+        assert live["games"] == []
+    finally:
+        release.set()
+    deadline = time.monotonic()+5
+    while bm.active and time.monotonic() < deadline:
+        time.sleep(.02)
+    final = bench.BenchmarkManager(tmp_path / "runs").get(run["id"])
+    assert final["status"] == "completed"
+    assert final["spectator"] == final["games"][-1]["position"]
+    assert final["spectator"]["game"] == 2

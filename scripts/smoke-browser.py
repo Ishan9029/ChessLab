@@ -112,6 +112,80 @@ def run():
                 shot("preview-mobile.png")
                 print("Browser smoke passed: model catalog, two checkpoint selection, desktop/mobile layout.")
                 call("Emulation.setDeviceMetricsOverride", {"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
+                # Real pass-and-play in the isolated temporary database.
+                js("openSetup('pass_and_play'); setForm('autoRotate',false); setForm('eval',false)")
+                js("startGame()")
+                wait_for(lambda: js("!!document.querySelector('.play-board')"))
+                time.sleep(.6)
+                js("window.clockBoard = document.querySelector('.play-board')")
+                time.sleep(1.1)
+                assert js("window.clockBoard === document.querySelector('.play-board')"), "Clock updates rebuilt board"
+                js("window.moveAnimations=[]; window.nativeAnimate=Element.prototype.animate; Element.prototype.animate=function(frames,opts){if(this.classList.contains('piece'))window.moveAnimations.push(frames[0].transform);return window.nativeAnimate.call(this,frames,opts)}")
+                js("document.querySelector('[data-sq=\"12\"]').click()")
+                assert js("document.querySelector('[data-sq=\"28\"] .dot') !== null")
+                js("document.querySelector('[data-sq=\"28\"]').click()")
+                wait_for(lambda: js("document.querySelector('.game-status').textContent.includes('e2 to e4')"))
+                assert js("document.querySelector('[data-sq=\"28\"] .piece').alt === 'P'")
+                assert js("document.querySelectorAll('.play-board .last').length") == 2
+                assert js("window.moveAnimations.length") == 1
+                assert js("window.moveAnimations[0] !== 'translate(0px,0px)'")
+                js("window.clockBoard = document.querySelector('.play-board')")
+                time.sleep(.8)
+                assert js("window.clockBoard === document.querySelector('.play-board')")
+                shot("preview-play.png")
+                # Play consecutive legal moves, castling must animate both king and rook.
+                def move(source,dest,uci):
+                    js(f"document.querySelector('[data-sq={chr(34)}{source}{chr(34)}]').click(); document.querySelector('[data-sq={chr(34)}{dest}{chr(34)}]').click()")
+                    wait_for(lambda: js("document.querySelector('.game-status').textContent.includes("+json.dumps(uci)+")"))
+                move(52,36,"e7 to e5")
+                move(6,21,"g1 to f3")
+                move(57,42,"b8 to c6")
+                move(5,26,"f1 to c4")
+                move(62,45,"g8 to f6")
+                js("window.moveAnimations=[]")
+                move(4,6,"e1 to g1")
+                assert js("window.moveAnimations.length")==2, "Castling must animate both pieces"
+                assert js("document.querySelector('[data-sq=\"6\"] .piece').alt")=="K"
+                assert js("document.querySelector('[data-sq=\"5\"] .piece').alt")=="R"
+                call("Emulation.setEmulatedMedia", {"features":[{"name":"prefers-reduced-motion","value":"reduce"}]})
+                js("window.moveAnimations=[]")
+                move(45,28,"f6 to e4")
+                assert js("window.moveAnimations.length")==0
+                assert js("document.querySelector('[data-sq=\"28\"] .piece').alt")=="n"
+                assert js("document.querySelectorAll('.play-board .last').length")==2
+                call("Emulation.setEmulatedMedia", {"features":[]})
+                # Replay remains anchored across clock snapshots and Live restores the position.
+                js("viewPly(1)")
+                wait_for(lambda: js("document.querySelector('.game-status').textContent.includes('REPLAY')"))
+                time.sleep(.7)
+                assert js("document.querySelector('.game-status').textContent.includes('e2 to e4')")
+                js("document.querySelector('.replay-buttons button:nth-child(3)').click()")
+                wait_for(lambda: js("document.querySelector('.game-status').textContent.includes('f6 to e4')"))
+                shot("preview-play-castle.png")
+                js("flipGame()")
+                assert js("document.querySelector('.play-board .sq').dataset.sq === '7'")
+                call("Emulation.setDeviceMetricsOverride", {"width":390,"height":844,"deviceScaleFactor":1,"mobile":True})
+                assert js("document.documentElement.scrollWidth <= innerWidth")
+                shot("preview-play-mobile.png")
+                js("send({type:'resign'})")
+                wait_for(lambda: js("!!document.querySelector('.overlay')"))
+                js("goHome()")
+                wait_for(lambda: js("!!document.querySelector('.research-hero')"))
+                call("Emulation.setDeviceMetricsOverride", {"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
+                # CPU-only human vs Stockfish.
+                js("openSetup('vs_engine'); setForm('engineId','stockfish'); setForm('level',0); setForm('side','white'); setForm('eval',false)")
+                js("startGame()")
+                wait_for(lambda: js("!!document.querySelector('.play-board')"))
+                time.sleep(.5)
+                js("document.querySelector('[data-sq=\"12\"]').click(); document.querySelector('[data-sq=\"28\"]').click()")
+                wait_for(lambda: js("document.querySelector('.game-side .chip').textContent.includes('2 plies')"),timeout=20)
+                assert js("document.querySelectorAll('.play-board .last').length") == 2
+                shot("preview-vs-cpu.png")
+                js("send({type:'resign'})")
+                wait_for(lambda: js("!!document.querySelector('.overlay')"))
+                js("goHome()")
+                wait_for(lambda: js("!!document.querySelector('.research-hero')"))
+                print("Pass-and-play + Stockfish smoke: clock board continuity, move highlights, flip, mobile layout.")
                 js("document.querySelector('button[onclick=\"goBenchmarks()\"]').click()")
                 wait_for(lambda: js("!!document.getElementById('benchEngA')"))
                 for side in ("A","B"):
@@ -120,6 +194,10 @@ def run():
                 js("document.getElementById('benchPlies').value='40'; document.getElementById('benchPlies').dispatchEvent(new Event('change'))")
                 shot("preview-benchmarks.png")
                 js("document.querySelector('button[onclick=\"startBenchmark()\"]').click()")
+                wait_for(lambda: js("!!document.querySelector('.spectator-section .board')"),timeout=20)
+                assert js("document.querySelectorAll('.spectator-section .sq').length") == 64
+                assert js("document.querySelectorAll('.spectator-section button[data-sq]').length") == 0
+                shot("preview-benchmark-live.png")
                 def finished():
                     runs=json.loads(get(url+"/api/benchmarks"))["runs"]
                     if not runs or runs[0]["status"] in ("queued","running"): return None
@@ -131,8 +209,14 @@ def run():
                 assert not run["summary"]["errors"]
                 assert sum(run["summary"][k] for k in ("a_wins","b_wins","draws","truncated"))==2
                 assert run["engine_a"]["artifact"]["sha256"]==run["engine_b"]["artifact"]["sha256"]
-                wait_for(lambda: js("!!document.querySelector('.benchmark-metrics') && document.querySelector('.benchmark-result h2').textContent.indexOf('2 / 2')>=0"))
+                wait_for(lambda: js("!!document.querySelector('.benchmark-metrics') && Array.from(document.querySelectorAll('.benchmark-result h2')).some(x=>x.textContent.includes('2 / 2'))"))
+                assert run["spectator"] == run["games"][-1]["position"]
+                assert js("document.querySelector('.spectator-ply').textContent") == f"Ply {run['spectator']['ply']}"
                 shot("preview-benchmark-results.png")
+                call("Emulation.setDeviceMetricsOverride", {"width":390,"height":844,"deviceScaleFactor":1,"mobile":True})
+                assert js("document.documentElement.scrollWidth <= innerWidth")
+                shot("preview-benchmark-mobile.png")
+                call("Emulation.setDeviceMetricsOverride", {"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
                 print("CPU-only benchmark smoke: two Stockfish games, colors balanced, truthful outcomes:", run["summary"])
                 js("document.querySelector('button[onclick=\"goDiagnostics()\"]').click()")
                 wait_for(lambda: js("!!document.querySelector('.diag-suite')"))
