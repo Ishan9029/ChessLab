@@ -90,6 +90,9 @@ def run():
                     r = call("Page.captureScreenshot", {"format": "png", "captureBeyondViewport": False})
                     (output / name).write_bytes(base64.b64decode(r["data"]))
                 wait_for(lambda: js("!!document.querySelector('.research-hero')"))
+                wait_for(lambda: js("document.getElementById('dashboard-stamp')?.textContent.startsWith('Updated')"))
+                assert js("document.querySelectorAll('.dash-indicator').length")==4
+                assert js("document.querySelector('.dash-benchmark').textContent.includes('No benchmark results yet')")
                 shot("preview-home.png")
                 js("document.querySelector('button[onclick=\"goCatalog()\"]').click()")
                 wait_for(lambda: js("document.querySelectorAll('.model-card').length>0"))
@@ -495,6 +498,29 @@ def run():
                         if w==390 and tab==0:
                             js("window.scrollTo(0,0)");shot("preview-training-mobile.png")
                 print("Training workflow smoke: edit/reorder stages, actual portable IPYNB download, managed round-trip, arbitrary notebook cells reordered/edited/exported without execution, responsive screens.")
+                # The new dashboard reads only actual isolated experiment records.
+                call("Emulation.setDeviceMetricsOverride", {"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
+                js("goHome()")
+                wait_for(lambda:js("document.getElementById('dashboard-stamp')?.textContent.startsWith('Updated')"))
+                assert js("document.querySelector('.dash-benchmark').textContent.includes('No scored outcomes')"),"Truncated benchmark must not look scored"
+                assert js("document.querySelector('.dash-diagnostic').textContent.includes('8 / 8')")
+                assert js("document.querySelector('.dash-designs').textContent.includes('Revision')")
+                assert js("document.querySelectorAll('.dash-history-row').length")>=1
+                assert js("document.querySelectorAll('.heat-cell').length") == 28
+                assert js("document.querySelectorAll('.heat-cell:not(.heat-empty)').length") >= 1
+                js("window.scrollTo(0,0)");shot("preview-dashboard-real.png")
+                js("document.querySelector('.dashboard-insights').scrollIntoView({block:'start'})");shot("preview-dashboard-insights.png")
+                # Confirm semantic nav highlight and reduced-motion graph trace.
+                assert js("document.querySelector('[aria-current=page]').textContent")== "Overview"
+                js("goGraph()")
+                wait_for(lambda:js("document.getElementById('graph-valid')?.textContent!=='Checking…' && document.querySelectorAll('[data-graph-node]').length>1"))
+                js("document.querySelectorAll('[data-graph-node] .graph-card-main')[1].click()")
+                wait_for(lambda:js("document.querySelectorAll('.graph-edge-trace').length>0"))
+                shot("preview-graph-glow.png")
+                call("Emulation.setEmulatedMedia",{"features":[{"name":"prefers-reduced-motion","value":"reduce"}]})
+                assert js("parseFloat(getComputedStyle(document.querySelector('.graph-edge-trace')).animationDuration)<=.001")
+                call("Emulation.setEmulatedMedia",{"features":[]})
+                print("Design-system smoke: real dashboard records, active navigation, selected graph trace and reduced-motion preference.")
 
         finally:
             if browser is not None:

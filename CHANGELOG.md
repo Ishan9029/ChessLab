@@ -14,7 +14,8 @@ Versions identify **usable, locally verified milestones**. Minor releases (1.1 â
 | 2.1 | v2.1 (cb822d1) | Version Lab: automatically launch and switch pinned local releases with independent test data |
 | 2.2 | v2.2 (afb420b) | Open architecture Studio: general editable graph, operator library, validation and research-inspired templates |
 | 2.3 | v2.3 (b4cbcf1) | Free canvas: reposition blocks and preserve graph layout |
-| 3.0 | v3.0 | Training design stage: visual learning pipeline, portable notebook export and local notebook editor |
+| 3.0 | v3.0 (940cfe5) | Training design stage: visual learning pipeline, portable notebook export and local notebook editor |
+| 3.1 | v3.1 | Unified research workstation design, actual bento dashboard and graph traces |
 
 For implementation rationale, test evidence and limitations see [Development journal](docs/DEVELOPMENT_JOURNAL.md). For components, data flow and how to contribute safely see [Architecture and contributor guide](docs/ARCHITECTURE.md).
 
@@ -34,3 +35,6 @@ For implementation rationale, test evidence and limitations see [Development jou
 
 ## Version 3.0
 - New training-design product stage: no-code SL/RL/checkpoint/evaluation workflow composition, portable reference training notebooks disabled by default, existing notebook cell editor and managed workflow import.
+
+## Version 3.1
+- Unified navy/graphite, cream and coral design system; real-data bento dashboard and selected architecture path animation. All original workflows retained and tested.

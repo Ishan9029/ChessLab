@@ -16,6 +16,7 @@ const PIECES = {
 const app = document.getElementById("app");
 const state = {
   view: "home",
+  dashboard:null,dashboardEpoch:0,
   engines: [],
   timeControls: [],
   health: null,
@@ -148,19 +149,15 @@ function render() {
 }
 
 function nav() {
-  return `<header class="topbar research-nav">
-    <button class="brand research-brand" onclick="goHome()" aria-label="ChessLab home"><span class="brand-mark">CL</span> Chess<span>Lab</span> <small class="version-tag">v3.0</small></button>
-    <nav aria-label="Main navigation">
-      <button class="ghost" onclick="goHome()">Overview</button>
-      <button class="ghost" onclick="goCatalog()">Models</button>
-      <button class="ghost" onclick="openSetup('arena')">Compare</button>
-      <button class="ghost" onclick="goBenchmarks()">Benchmarks</button>
-      <button class="ghost" onclick="goDiagnostics()">Diagnostics</button>
-      <button class="ghost" onclick="goGraph()">Studio</button>
-      <button class="ghost" onclick="goTraining()">Training</button>
-      <button class="ghost" onclick="goHistory()">History</button>
-    </nav>
-  </header>`;
+  window.requestAnimationFrame?.(()=>{const nav=app.querySelector(".research-nav nav"),item=nav?.querySelector(".nav-current");if(nav&&item){const r=nav.getBoundingClientRect(),b=item.getBoundingClientRect();if(b.right>r.right)nav.scrollLeft+=b.right-r.right+7;else if(b.left<r.left)nav.scrollLeft-=r.left-b.left+7;}});
+  const items=[
+    ["Overview","goHome()","home"],["Models","goCatalog()","catalog"],["Compare","openSetup('arena')","setup"],
+    ["Benchmarks","goBenchmarks()","benchmarks"],["Diagnostics","goDiagnostics()","diagnostics"],
+    ["Studio","goGraph()","graph"],["Training","goTraining()","training"],["History","goHistory()","history"]
+  ];
+  const active=state.view==="studio"?"graph":state.view==="replay"?"history":state.view;
+  return `<header class="topbar research-nav"><button class="brand research-brand" onclick="goHome()" aria-label="ChessLab home"><span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="5" width="22" height="22" rx="5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9 16h14M16 9v14M9 9l14 14" stroke="currentColor" stroke-width="1.3" opacity=".8"/><circle cx="9" cy="9" r="2.4" fill="currentColor"/><circle cx="23" cy="23" r="2.4" fill="currentColor"/><circle cx="16" cy="16" r="3" fill="currentColor"/></svg></span><span class="brand-word">Chess<span>Lab</span></span><small class="version-tag">v3.1</small></button>
+  <nav aria-label="Main navigation">${items.map(([label,action,view])=>`<button class="ghost nav-item ${active===view?"nav-current":""}" onclick="${action}" ${active===view?'aria-current="page"':""}>${label}</button>`).join("")}</nav></header>`;
 }
 
 function goHome() {
@@ -193,52 +190,136 @@ async function loadMeta() {
   if (!state.form.engineB && (avail[1] || avail[0])) state.form.engineB = (avail[1] || avail[0]).id;
 }
 
+const dashIcon=(kind)=>{
+  const paths={
+    graph:'<rect x="3" y="3" width="7" height="6" rx="1.4"/><rect x="14" y="15" width="7" height="6" rx="1.4"/><rect x="14" y="3" width="7" height="6" rx="1.4"/><path d="M10 6h4M6.5 9v9H14M17.5 9v6"/>',
+    layers:'<path d="M3 7 12 3l9 4-9 4-9-4Zm0 5 9 4 9-4M3 17l9 4 9-4"/>',
+    compare:'<path d="M5 5h14M5 19h14M8 5v14m8-14v14M3 10h18M3 14h18"/>',
+    chart:'<path d="M3 20V4m0 16h18M7 16l4-5 4 2 5-7"/><circle cx="20" cy="6" r="1"/>',
+    target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>',
+    train:'<path d="M3 18h4l4-12 4 12 3-8 3 8M3 21h18"/>',
+    history:'<path d="M3 11a9 9 0 1 1 3 7M3 11V4m0 7h7M12 7v6l4 2"/>',
+    play:'<path d="m8 5 12 7-12 7V5Z"/>',
+    people:'<circle cx="7" cy="8" r="3"/><circle cx="17" cy="8" r="3"/><path d="M2 20v-3a5 5 0 0 1 10 0v3m0-3a5 5 0 0 1 10 0v3"/>'
+  };
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[kind]||paths.graph}</svg>`;
+};
+const dashNum=n=>n==null?"—":Number(n).toLocaleString();
+function dashSnapshot(){
+  const available=state.engines.filter(e=>e.available).length;
+  const checkpoints=state.engines.reduce((sum,e)=>sum+(e.models?.length||0),0);
+  const d=state.dashboard;
+  const designs=d?.graphs&&d?.studio?d.graphs.designs.length+d.studio.designs.length:null;
+  const runs=d?.bench?.runs.length??null;
+  return `<div class="dash-indicator"><span>Engines available</span><strong>${available}</strong><small>Installed engine inventory</small></div>
+  <div class="dash-indicator"><span>Model checkpoints</span><strong>${checkpoints}</strong><small>Local neural weights</small></div>
+  <div class="dash-indicator"><span>Design revisions</span><strong>${dashNum(designs)}</strong><small>Saved architecture blueprints</small></div>
+  <div class="dash-indicator"><span>Benchmark runs</span><strong>${dashNum(runs)}</strong><small>Recorded experiments</small></div>`;
+}
+function dashTool(action,icon,title,desc){
+  return `<button class="research-tool" onclick="${action}"><span class="tool-icon">${dashIcon(icon)}</span><span class="tool-copy"><strong>${title}</strong><span>${desc}</span></span><span class="tool-arrow" aria-hidden="true">↗</span></button>`;
+}
+function dashRunLabel(run){return escapeHTML(run?.engine_a?.name||"Model A")+" vs "+escapeHTML(run?.engine_b?.name||"Model B");}
+function dashBenchmark(d){
+  const run=d?.bench?.runs?.[0];
+  if(!d)return '<p class="dash-empty">Loading saved benchmark data…</p>';
+  if(!d.bench)return '<p class="dash-empty">Benchmark records could not be loaded.</p>';
+  if(!run)return '<div class="dash-empty"><strong>No benchmark results yet.</strong><p>Run a color-balanced comparison to measure outcomes and latency.</p><button class="ghost" onclick="goBenchmarks()">Start a benchmark ↗</button></div>';
+  const s=run.summary,segments=[["A",s.a_wins,"outcome-a"],["Draw",s.draws,"outcome-draw"],["B",s.b_wins,"outcome-b"],["Excluded",s.truncated+s.errors+s.cancelled,"outcome-excluded"]];
+  const attempts=segments.reduce((n,x)=>n+x[1],0);
+  return `<div class="dash-run"><small>${escapeHTML(run.status.toUpperCase())} · LATEST RUN</small><strong>${dashRunLabel(run)}</strong><div class="dash-run-stat">${s.completed}<small> / ${run.requested_games} games scored</small></div>
+    ${attempts?`<div class="outcome-bar" role="img" aria-label="${segments.map(x=>x[0]+" "+x[1]).join(", ")}">${segments.filter(x=>x[1]).map(x=>`<span class="${x[2]}" style="flex:${x[1]}"></span>`).join("")}</div>`:"<p class='quiet'>Waiting for recorded games.</p>"}
+    <div class="chart-legend">${segments.map(x=>`<span><i class="${x[2]}"></i>${x[0]} ${x[1]}</span>`).join("")}</div><p class="quiet">${s.completed?"A score "+(s.a_score*100).toFixed(1)+"% on scored outcomes":"No scored outcomes yet. Exclusions are not draws."}</p><button class="ghost" onclick="goBenchmarks()">Open benchmark lab ↗</button></div>`;
+}
+function dashDiagnostic(d){
+  if(!d)return '<p class="dash-empty">Loading diagnostic evidence…</p>';
+  if(!d.diag)return '<p class="dash-empty">Diagnostic records could not be loaded.</p>';
+  const r=d.diag.runs[0];
+  if(!r)return '<div class="dash-empty"><strong>Find the weak spots.</strong><p>Run exact position tests and inspect each missed move with evidence.</p><button class="ghost" onclick="goDiagnostics()">Start a diagnostic ↗</button></div>';
+  return `<div class="dash-run"><small>${escapeHTML(r.status.toUpperCase())} · LATEST SUITE</small><strong>${dashRunLabel(r)}</strong>${["a","b"].map(k=>{const v=r.summary[k];return `<div class="dash-diagnostic-row"><span>Model ${k.toUpperCase()}</span><strong>${v.solved} / ${v.tested}</strong><progress max="${Math.max(1,v.tested)}" value="${v.solved}" aria-label="Model ${k.toUpperCase()} solved positions"></progress></div>`;}).join("")}<p class="quiet">Exact suite: ${escapeHTML(r.suite)}. Not a general strength rating.</p><button class="ghost" onclick="goDiagnostics()">Inspect evidence ↗</button></div>`;
+}
+function dashHistory(d){
+  if(!d)return '<p class="dash-empty">Loading local game history…</p>';
+  if(!d.history)return '<p class="dash-empty">Game history could not be loaded.</p>';
+  const rows=d.history.games.slice(0,3);
+  return rows.length?rows.map(g=>`<div class="dash-history-row"><span><strong>${escapeHTML(g.white_name)} vs ${escapeHTML(g.black_name)}</strong><small>${escapeHTML(String(g.created_at||"").slice(0,10))}</small></span><span class="chip">${escapeHTML(({white:"White wins",black:"Black wins",draw:"Draw"})[g.result]||g.result||"Recorded")}</span></div>`).join(""):'<div class="dash-empty"><strong>No recorded games.</strong><p>Play a game or run an arena session to start your history.</p></div>';
+}
+function dashDesigns(d){
+  if(!d)return '<p class="dash-empty">Loading design revisions…</p>';
+  if(!d.graphs||!d.studio)return '<p class="dash-empty">Design library could not be fully loaded.</p>';
+  const g=d.graphs.designs[0],s=d.studio.designs[0],latest=!g?s:!s?g:g.created_at>s.created_at?g:s;
+  return latest?`<div class="dash-run"><small>LATEST SAVED DESIGN</small><strong>${escapeHTML(latest.graph?.name||latest.design?.name||"Design")}</strong><div class="dash-run-stat">${dashNum(latest.analysis.total_parameters)}<small> parameters</small></div><span class="quiet">Revision ${latest.revision} · ${escapeHTML(latest.status||"Validated design")}</span><button class="ghost" onclick="goGraph()">Open Model Studio ↗</button></div>`:'<div class="dash-empty"><strong>Your next architecture starts here.</strong><p>Choose a template or build a neural network from an empty canvas.</p><button class="ghost" onclick="goGraph()">Open Model Studio ↗</button></div>';
+}
+function dashActivity(d){
+  if(!d)return '<p class="dash-empty">Loading activity records…</p>';
+  const sources=[d.bench?.runs,d.diag?.runs,d.graphs?.designs,d.studio?.designs,d.history?.games];
+  const partial=sources.some(x=>!x);
+  const key=date=>date.getFullYear()+"-"+String(date.getMonth()+1).padStart(2,"0")+"-"+String(date.getDate()).padStart(2,"0");
+  const counts=new Map();
+  for(const source of sources)for(const item of source||[]){
+    const date=new Date(item.created_at);if(Number.isNaN(date.valueOf()))continue;
+    const k=key(date);counts.set(k,(counts.get(k)||0)+1);
+  }
+  const days=Array.from({length:28},(_,i)=>{const date=new Date();date.setDate(date.getDate()-27+i);const k=key(date);return {k,n:counts.get(k)||0};});
+  const total=days.reduce((a,b)=>a+b.n,0),max=Math.max(1,...days.map(d=>d.n));
+  return `<div class="dash-activity"><div class="dash-run-stat">${dashNum(total)} <small>recorded actions</small></div><div class="dash-heatmap" role="img" aria-label="Daily activity count, last 28 days. ${days.map(x=>x.k+" "+x.n).join(", ")}">${days.map(x=>`<span title="${x.k}: ${x.n} saved item(s)" class="heat-cell ${x.n?"heat-"+Math.max(1,Math.ceil(x.n/max*4)):"heat-empty"}"></span>`).join("")}</div><div class="dash-heat-legend"><span>4 weeks ago</span><span>Today</span></div><p class="quiet">${partial?"Partial data: some records unavailable.":"Based on saved runs, designs and games. No simulated activity."}</p></div>`;
+}
+function dashBento(){
+  const d=state.dashboard,active=state.health?.liveGames??0;
+  return `<article class="dash-box dash-benchmark"><div class="dash-card-head"><div><span class="eyebrow">01 / EVALUATE</span><h2>Benchmark results</h2></div><span class="dash-card-icon">${dashIcon("chart")}</span></div>${dashBenchmark(d)}</article>
+  <article class="dash-box dash-diagnostic"><div class="dash-card-head"><div><span class="eyebrow">02 / INSPECT</span><h2>Tactical diagnostics</h2></div><span class="dash-card-icon">${dashIcon("target")}</span></div>${dashDiagnostic(d)}</article>
+  <article class="dash-box dash-designs"><div class="dash-card-head"><div><span class="eyebrow">03 / BUILD</span><h2>Architecture library</h2></div><span class="dash-card-icon">${dashIcon("layers")}</span></div>${dashDesigns(d)}</article>
+  <article class="dash-box dash-activity-box"><div class="dash-card-head"><div><span class="eyebrow">04 / TRACK</span><h2>Research activity</h2></div><span class="dash-card-icon">${dashIcon("chart")}</span></div>${dashActivity(d)}</article>
+  <article class="dash-box dash-history"><div class="dash-card-head"><div><span class="eyebrow">05 / PLAY</span><h2>Recent games</h2></div><span class="dash-card-icon">${dashIcon("history")}</span></div>${dashHistory(d)}<div class="dash-history-footer"><span class="quiet">${active} active play session(s)</span><button class="ghost" onclick="goHistory()">History ↗</button></div></article>`;
+}
+async function refreshDashboard(){
+  const ticket=++state.dashboardEpoch;
+  const endpoints={bench:"/api/benchmarks",diag:"/api/diagnostics",graphs:"/api/graph/designs",studio:"/api/studio/designs",history:"/api/games",health:"/api/health"};
+  const names=Object.keys(endpoints),answers=await Promise.allSettled(names.map(k=>api(endpoints[k])));
+  if(state.view!=="home"||ticket!==state.dashboardEpoch)return;
+  state.dashboard=Object.fromEntries(names.map((k,i)=>[k,answers[i].status==="fulfilled"?answers[i].value:null]));
+  if(state.dashboard.health)state.health=state.dashboard.health;
+  const metrics=document.getElementById("workspace-snapshot"),bento=document.getElementById("dashboard-bento"),stamp=document.getElementById("dashboard-stamp");
+  if(metrics)metrics.innerHTML=dashSnapshot();
+  if(bento)bento.innerHTML=dashBento();
+  if(stamp)stamp.textContent="Updated "+new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
+}
+window.refreshDashboard=refreshDashboard;
 function renderHome() {
-  const available = state.engines.filter(e => e.available).length;
-  const checkpoints = state.engines.reduce((sum, e) => sum + (e.models?.length || 0), 0);
   app.innerHTML = nav() + `
-    <main class="research-shell">
-      <section class="research-hero">
-        <div class="hero-copy">
-          <div class="eyebrow"><span class="status-dot"></span> RESEARCH WORKSPACE / LOCAL PREVIEW</div>
-          <h1>Research.<br><em>Play stronger.</em></h1>
-          <p>Compare chess engines and model versions in a dedicated workspace. Turn games into evidence for your next experiment.</p>
-          <div class="hero-actions">
-            <button class="primary" onclick="openSetup('arena')">Start a comparison <span aria-hidden="true">↗</span></button>
-            <button class="ghost" onclick="goCatalog()">Explore models</button>
-            <button class="ghost" onclick="goGraph()">Design a model</button>
-          </div>
+    <main class="research-shell dashboard-shell">
+      <section class="research-hero dash-hero">
+        <div class="hero-copy"><div class="eyebrow"><span class="status-dot"></span> CHESSLAB / LOCAL RESEARCH WORKSPACE</div><h1>Build chess AI.<br><em>Prove it.</em></h1>
+          <p>One workspace for designing neural architectures, shaping training, benchmarking opponents, and turning model weaknesses into the next experiment.</p>
+          <div class="hero-actions"><button class="primary" onclick="goGraph()">Open Model Studio <span aria-hidden="true">↗</span></button><button class="ghost" onclick="goBenchmarks()">Run a benchmark</button></div>
+          <div class="hero-meta"><span><i></i> Local workspace</span><span>Training designed, never started here</span></div>
         </div>
-        <div class="lab-summary">
-          <div class="summary-heading"><span>WORKSPACE STATUS</span><span class="live-tag">● Connected</span></div>
-          <div class="metric-grid">
-            <div><strong>${available}</strong><span>Available engines</span></div>
-            <div><strong>${checkpoints}</strong><span>Local checkpoints</span></div>
-            <div><strong>${state.health?.liveGames ?? 0}<small> / ${state.health?.maxGames ?? 2}</small></strong><span>Live sessions</span></div>
-          </div>
-          <div class="summary-note">Live inventory from your server. No benchmark results are assumed.</div>
+        <div class="hero-network" aria-label="Research workflow">
+          <div class="hero-network-head"><span>RESEARCH LOOP</span><span class="live-tag">4 STAGES</span></div>
+          <svg viewBox="0 0 320 205" preserveAspectRatio="none" aria-hidden="true"><defs><marker id="home-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#728cad"/></marker></defs><path d="M68 46H250Q274 46 274 73V135Q274 161 250 161H68Q46 161 46 137V76Q46 46 68 46" fill="none" stroke="#415570" stroke-width="1.5" stroke-dasharray="4 6"/><path d="M145 46H178M274 89V118M178 161H145M46 118V89" fill="none" stroke="#728cad" stroke-width="1.7" marker-end="url(#home-arrow)"/></svg>
+          <div class="hero-network-grid"><button onclick="goGraph()"><small>01 / DESIGN</small>${dashIcon("graph")}<strong>Architecture</strong></button><button onclick="goTraining()"><small>02 / LEARN</small>${dashIcon("train")}<strong>Training</strong></button><button onclick="goDiagnostics()"><small>04 / INSPECT</small>${dashIcon("target")}<strong>Diagnostics</strong></button><button onclick="goBenchmarks()"><small>03 / MEASURE</small>${dashIcon("chart")}<strong>Benchmark</strong></button></div><div class="hero-network-caption"><span class="pipeline-dot"></span> Design → learn → measure → refine</div>
         </div>
       </section>
-      <section class="research-section">
-        <div class="section-heading"><div><div class="eyebrow">TOOLS</div><h2>Research workflow</h2></div><span class="quiet">Choose where to begin</span></div>
+      <section class="dash-metric-strip" id="workspace-snapshot" aria-label="Workspace metrics">${dashSnapshot()}</section>
+      <section class="research-section dashboard-insights"><div class="section-heading"><div><div class="eyebrow">RESEARCH INTELLIGENCE</div><h2>Your workspace, at a glance.</h2></div><div class="dashboard-refresh"><small id="dashboard-stamp">Loading local records…</small><button class="ghost" onclick="refreshDashboard()">Refresh</button></div></div><div id="dashboard-bento" class="dashboard-bento">${dashBento()}</div></section>
+      <section class="research-section"><div class="section-heading"><div><div class="eyebrow">WORKBENCH</div><h2>Tools for every step.</h2></div><span class="quiet">Choose where to begin</span></div>
         <div class="research-tools">
-          <button class="research-tool" onclick="goCatalog()"><span class="tool-icon">M</span><span class="tool-copy"><strong>Model library</strong><span>Browse installed engines and checkpoints.</span></span><span class="tool-arrow">↗</span></button>
-          <button class="research-tool" onclick="openSetup('arena')"><span class="tool-icon">A</span><span class="tool-copy"><strong>Comparison arena</strong><span>Independent engine, checkpoint and strength choices.</span></span><span class="tool-arrow">↗</span></button>
-          <button class="research-tool" onclick="goBenchmarks()"><span class="tool-icon">B</span><span class="tool-copy"><strong>Benchmark lab</strong><span>Run paired matches and review measured outcomes.</span></span><span class="tool-arrow">↗</span></button>
-          <button class="research-tool" onclick="goDiagnostics()"><span class="tool-icon">D</span><span class="tool-copy"><strong>Position diagnostics</strong><span>Find missed mates and inspect the evidence.</span></span><span class="tool-arrow">→</span></button>
-          <button class="research-tool" onclick="goGraph()"><span class="tool-icon">S</span><span class="tool-copy"><strong>Model Studio</strong><span>Design a neural network visually; validate and save revisions.</span></span><span class="tool-arrow">&rsaquo;</span></button>
-          <button class="research-tool" onclick="goTraining()"><span class="tool-icon">T</span><span class="tool-copy"><strong>Training workflow</strong><span>Compose learning stages and export a portable notebook.</span></span><span class="tool-arrow">&rsaquo;</span></button>
-          <button class="research-tool" onclick="goHistory()"><span class="tool-icon">H</span><span class="tool-copy"><strong>Result history</strong><span>Review completed games and export PGN.</span></span><span class="tool-arrow">↗</span></button>
+          ${dashTool("goCatalog()","layers","Model library","Browse available engines and trained checkpoints.")}
+          ${dashTool("openSetup('arena')","compare","Comparison arena","Choose two independent model versions and presets.")}
+          ${dashTool("goBenchmarks()","chart","Benchmark lab","Color-balanced trial runs with live viewing.")}
+          ${dashTool("goDiagnostics()","target","Position diagnostics","Pinpoint missed tactics with replayable evidence.")}
+          ${dashTool("goGraph()","graph","Model Studio","Build novel architectures with a graphical canvas.")}
+          ${dashTool("goTraining()","train","Training workflow","Compose learning stages; export executable notebooks.")}
+          ${dashTool("goHistory()","history","Result history","Review completed games and archived PGN.")}
         </div>
       </section>
-      <section class="research-section secondary-tools">
-        <div class="section-heading"><div><div class="eyebrow">PLAY</div><h2>Chess tools</h2></div></div>
-        <div class="research-tools two">
-          <button class="research-tool" onclick="openSetup('vs_engine')"><span class="tool-icon">P</span><span class="tool-copy"><strong>Play vs computer</strong><span>Challenge an installed engine.</span></span><span class="tool-arrow">↗</span></button>
-          <button class="research-tool" onclick="openSetup('pass_and_play')"><span class="tool-icon">2</span><span class="tool-copy"><strong>Pass and play</strong><span>A local two-player board.</span></span><span class="tool-arrow">↗</span></button>
-        </div>
-      </section>
+      <section class="research-section secondary-tools"><div class="section-heading"><div><div class="eyebrow">THE BOARD</div><h2>Play a game.</h2></div></div><div class="research-tools two">
+        ${dashTool("openSetup('vs_engine')","play","Play vs computer","Challenge an installed engine.")}
+        ${dashTool("openSetup('pass_and_play')","people","Pass and play","Share a local two-player board.")}
+      </div></section>
+      <footer class="dash-footer"><span>CHESSLAB · VERSION 3.1</span><span>Research first. Every result is evidence.</span></footer>
     </main>`;
+  refreshDashboard();
 }
 
 function goCatalog() {
@@ -1368,12 +1449,20 @@ function graphDrawEdges(){
   svg.setAttribute("viewBox",`0 0 ${rect.width} ${rect.height}`);
   svg.setAttribute("width",rect.width);svg.setAttribute("height",rect.height);
   let html='<defs><marker id="graph-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#8896bd"/></marker></defs>';
+  const traceSet=new Set(),visitedUp=new Set(),visitedDown=new Set();
+  const byId=new Map(state.graphSpec.nodes.map(n=>[n.id,n]));
+  const traceRoot=state.graphConnect||state.graphSelected;
+  function upstream(id){if(visitedUp.has(id))return;visitedUp.add(id);for(const src of byId.get(id)?.inputs||[]){traceSet.add(src+">"+id);upstream(src);}}
+  function downstream(id){if(visitedDown.has(id))return;visitedDown.add(id);for(const n of state.graphSpec.nodes)if(n.inputs.includes(id)){traceSet.add(id+">"+n.id);downstream(n.id);}}
+  if(traceRoot){upstream(traceRoot);downstream(traceRoot);}
+  let animated=0;
   for(const target of state.graphSpec.nodes)for(const source of target.inputs){
     const s=canvas.querySelector('[data-graph-node="'+CSS.escape(source)+'"]'),t=canvas.querySelector('[data-graph-node="'+target.id+'"]');
     if(!s||!t)continue;
     const a=s.getBoundingClientRect(),b=t.getBoundingClientRect(),x=a.left+a.width/2-rect.left,y=a.bottom-rect.top,xx=b.left+b.width/2-rect.left,yy=b.top-rect.top;
-    const curve=Math.max(20,Math.abs(yy-y)*.5);
-    html+=`<path d="M${x} ${y} C${x} ${y+curve},${xx} ${yy-curve},${xx} ${yy}" fill="none" stroke="${target.id===state.graphSelected?"#c2bbff":"#8896bd"}" stroke-width="1.7" marker-end="url(#graph-arrow)"/>`;
+    const curve=Math.max(20,Math.abs(yy-y)*.5),path=`M${x} ${y} C${x} ${y+curve},${xx} ${yy-curve},${xx} ${yy}`,trace=traceSet.has(source+">"+target.id);
+    html+=`<path d="${path}" fill="none" stroke="${trace?"#ff987e":"#789abe"}" stroke-width="${trace?2.0:1.6}" marker-end="url(#graph-arrow)"/>`;
+    if(trace&&animated++<16)html+=`<path class="graph-edge-trace" d="${path}" fill="none" aria-hidden="true"/>`;
   }
   svg.innerHTML=html;
 }
@@ -1424,7 +1513,7 @@ function renderGraph(){
     <div class="graph-workspace">
     <aside class="graph-palette"><h2>Layer library</h2><p>Choose a layer. It branches from the selected node, or starts unconnected.</p><label for="graph-add-kind">Add layer</label><select id="graph-add-kind">${groups.map(g=>`<optgroup label="${escapeHTML(g)}">${Object.entries(ops).filter(([k,o])=>o.group===g).map(([k,o])=>`<option value="${k}">${escapeHTML(o.label)}</option>`).join("")}</optgroup>`).join("")}</select><button class="primary" onclick="graphAdd(document.getElementById('graph-add-kind').value)">+ Add layer</button><div class="graph-library-list">${groups.map(g=>`<details ${g==="Sources"||g==="Core"?"open":""}><summary>${escapeHTML(g)}</summary>${Object.entries(ops).filter(([k,o])=>o.group===g).map(([k,o])=>`<button draggable="true" data-add-kind="${k}" onclick="graphAdd('${k}')">＋ ${escapeHTML(o.label)}</button>`).join("")}</details>`).join("")}</div></aside>
     <section class="graph-center"><div class="graph-panel-head"><div><div class="eyebrow">ARCHITECTURE CANVAS</div><h2>${escapeHTML(spec.name)}</h2></div><div class="graph-layout-controls"><span class="studio-pill">${manual?"Free layout":"Auto layout"}</span><button class="ghost" onclick="graphAutoLayout()" ${!manual?"disabled":""}>Auto arrange</button></div></div>
-    <div class="graph-connect-note">${source?`<strong>Connecting from ${escapeHTML(source.label||ops[source.kind]?.label||source.id)}.</strong> Click another layer’s IN port. Single-input connections replace the current input. <button class="ghost" onclick="graphConnectFrom('${source.id}')">Cancel</button>`:"Drag a layer by its Move handle to position it. Click OUT then another layer’s IN to wire them together."}</div>
+    <div class="graph-connect-note">${source?`<strong>Connecting from ${escapeHTML(source.label||ops[source.kind]?.label||source.id)}.</strong> Click another layer’s IN port. Single-input connections replace the current input. <button class="ghost" onclick="graphConnectFrom('${source.id}')">Cancel</button>`:"Drag a layer by its Move handle to position it. Click OUT then another layer’s IN to wire them together. Luminous paths trace the selected layer, not running training."}</div>
     <div class="graph-viewport"><div class="graph-canvas ${manual?"graph-manual":""}" id="graph-canvas" ${manual?`style="width:max(100%,${manualW}px);min-height:${manualH}px"`:""}><svg id="graph-edges" aria-hidden="true"></svg>${manual?spec.nodes.map(graphCard).join(""):rows.size?Array.from(rows.entries()).sort((x,y)=>x[0]-y[0]).map(([depth,list])=>`<div class="graph-row">${list.map(graphCard).join("")}</div>`).join(""):`<div class="graph-empty"><h3>Your canvas is empty.</h3><p>Add an input tensor, then build the architecture one block at a time.</p><button class="primary" onclick="graphAdd('input')">+ Add input</button></div>`}</div></div>
     ${a?.errors.length?`<details class="graph-errors" open><summary>${a.errors.length} validation message(s)</summary><ul>${a.errors.slice(0,20).map(e=>`<li>${e.node?escapeHTML(graphNode(e.node)?.label||ops[graphNode(e.node)?.kind]?.label||e.node)+": ":""}${escapeHTML(e.message)}</li>`).join("")}</ul></details>`:""}
     <p class="graph-foot">Shape inference is static and excludes batch; supported operators are declarative. No weights are created. A chess encoder, training and engine adapter are separate steps.</p>
