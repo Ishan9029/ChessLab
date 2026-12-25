@@ -76,7 +76,7 @@ def run():
                 selected=get(URL+"/api/versions")["active"]
                 assert selected is not None, "Select an idle release before running notes-only smoke"
                 js("document.querySelector('[data-notes='+JSON.stringify("+json.dumps(latest)+")+']').click()")
-                wait(lambda:js("document.getElementById('notes-dialog').open && document.getElementById('notes-content').textContent.includes('Verification')"),timeout=25)
+                wait(lambda:js("document.getElementById('notes-dialog').open && document.getElementById('notes-content').textContent.includes('Evidence')"),timeout=25)
                 assert js("document.getElementById('preview').src")==before
                 assert get(URL+"/api/versions")["active"]==selected
                 shot("version-lab-notes.png")
