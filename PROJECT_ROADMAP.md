@@ -129,3 +129,9 @@ Training new models, public arbitrary-binary execution, publishing private weigh
 
 ## Experiment lineage and unified research platform - 25 December 2026
 - v3.8 provides one-change follow-up benchmark settings, source lineage and artifact comparison. The owner clarified ChessLab should unify the entire chess ML development lifecycle: architecture, dataset preparation, training configuration (execution deferred), evaluation, controlled benchmarking, diagnosis, model versioning and improvement. Dataset preparation is a key next workspace; build locally and preserve isolation.
+
+
+### Dataset preparation stage
+- [x] Bounded local PGN inspection, eligibility and duplicate review, reproducible whole-game split, clean PGN exports and inspection report; integrated with the reference notebook's split convention.
+- [ ] Streaming full-file inspection, compressed Lichess archives, incremental progress and cancel, dataset version catalog and stronger cross-split position leakage diagnostics. Keep provenance and licensing explicit.
+- Acceptance: import a controlled game sample, explain exact exclusions, export actual legal PGN and reproduce its split in a generated notebook without starting training.

@@ -24,6 +24,7 @@ Versions identify **usable, locally verified milestones**. Minor releases (1.1 â
 | 3.7 | v3.7 | Reversible architecture editing with undo/redo and immutable revision handling |
 | 3.8 | v3.8 | Follow-up benchmark configurations, experiment lineage and primary artifact comparison |
 | 3.9 | v3.9 | Quality release: unified version label, understandable model and Studio names, mobile navigation and game history polish; comprehensive QA gate |
+| 4.0 | v4.0 | Dataset preparation stage: inspect local PGN samples, filter, exclude duplicates, reproducible split and export |
 
 For implementation rationale, test evidence and limitations see [Development journal](docs/DEVELOPMENT_JOURNAL.md). For components, data flow and how to contribute safely see [Architecture and contributor guide](docs/ARCHITECTURE.md).
 
