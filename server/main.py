@@ -26,6 +26,7 @@ from server import db  # noqa: E402
 from server.datasets import DatasetRequest, inspect_dataset  # noqa: E402
 from server.hub_source import HubSource, inspect_hub  # noqa: E402
 from server.archive_source import ArchiveSource  # noqa: E402
+from server.archive_preview import inspect_archive_preview  # noqa: E402
 from server.benchmarks import BenchmarkBusy, BenchmarkManager, BenchmarkRequest, replay_frames, paired_evidence, opening_catalog  # noqa: E402
 from server.diagnostics import DiagnosticManager, DiagnosticRequest, positions, SUITE_ID, suite_catalog  # noqa: E402
 from server.training_studio import Workflow, STAGES as TRAINING_STAGES, PRESETS as TRAINING_PRESETS, validate_workflow, export_notebook  # noqa: E402
@@ -84,6 +85,13 @@ app.add_middleware(
 
 
 
+
+@app.post("/api/datasets/archive-preview")
+def archive_preview(source: ArchiveSource):
+    try:
+        return inspect_archive_preview(source)
+    except ValueError as exc:
+        raise HTTPException(422,str(exc)) from exc
 
 @app.post("/api/datasets/archive-validate")
 def archive_validate(source: ArchiveSource):

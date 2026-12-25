@@ -1,4 +1,4 @@
-const APP_VERSION = "4.3";
+const APP_VERSION = "4.4";
 
 const PIECES = {
   P: "/static/pieces/wp.png",
@@ -18,7 +18,7 @@ const PIECES = {
 const app = document.getElementById("app");
 const state = {
   view: "home",
-  datasetMode:"local",archiveSettings:{url:"",format:"zstd",zip_member:"",max_games:10000,network_mib:32,expanded_mib:128},hubMappingOpen:false,hubPreviewMeta:null,hubSettings:{repo:"Lichess/standard-chess-games",config:"default",split:"train",revision:"main",layout:"moves",pgn_column:"movetext",result_column:"Result",white_rating_column:"WhiteElo",black_rating_column:"BlackElo",max_rows:10000},datasetFile:null,datasetResult:null,datasetBusy:false,datasetError:"",datasetEpoch:0,datasetSettings:{min_rating:0,max_rating:4000,min_plies:1,max_plies:1000,validation_percent:20,seed:42,outcomes:["1-0","0-1","1/2-1/2"]},
+  datasetMode:"local",archivePreviewMeta:null,archiveSettings:{url:"",format:"zstd",zip_member:"",max_games:10000,network_mib:32,expanded_mib:128},hubMappingOpen:false,hubPreviewMeta:null,hubSettings:{repo:"Lichess/standard-chess-games",config:"default",split:"train",revision:"main",layout:"moves",pgn_column:"movetext",result_column:"Result",white_rating_column:"WhiteElo",black_rating_column:"BlackElo",max_rows:10000},datasetFile:null,datasetResult:null,datasetBusy:false,datasetError:"",datasetEpoch:0,datasetSettings:{min_rating:0,max_rating:4000,min_plies:1,max_plies:1000,validation_percent:20,seed:42,outcomes:["1-0","0-1","1/2-1/2"]},
   dashboard:null,dashboardEpoch:0,
   engines: [],
   timeControls: [],
@@ -2125,23 +2125,23 @@ const datasetReasons={
 const datasetOutcome={"1-0":"White wins","0-1":"Black wins","1/2-1/2":"Draws"};
 function datasetBytes(n){return n<1024?n+" B":n<1024*1024?(n/1024).toFixed(1)+" KiB":(n/(1024*1024)).toFixed(1)+" MiB";}
 function datasetField(key,value){
-  state.datasetSettings[key]=Number(value);state.datasetResult=null;state.hubPreviewMeta=null;state.datasetError="";
+  state.datasetSettings[key]=Number(value);state.datasetResult=null;state.hubPreviewMeta=null;state.archivePreviewMeta=null;state.datasetError="";
   document.querySelector(".dataset-controls [role=alert]")?.remove();const output=document.getElementById("dataset-output");if(output)output.innerHTML=datasetEmpty();
 }
 window.datasetField=datasetField;
 window.datasetOutcomeChange=(key,checked)=>{
   const out=state.datasetSettings.outcomes;
   state.datasetSettings.outcomes=checked?[...new Set([...out,key])]:out.filter(x=>x!==key);
-  state.datasetResult=null;state.hubPreviewMeta=null;state.datasetError="";
+  state.datasetResult=null;state.hubPreviewMeta=null;state.archivePreviewMeta=null;state.datasetError="";
   document.querySelector(".dataset-controls [role=alert]")?.remove();const output=document.getElementById("dataset-output");if(output)output.innerHTML=datasetEmpty();
 };
 window.datasetFileChange=file=>{
-  ++state.datasetEpoch;state.datasetFile=file||null;state.datasetResult=null;state.hubPreviewMeta=null;state.datasetError="";state.datasetBusy=false;renderDatasets();
+  ++state.datasetEpoch;state.datasetFile=file||null;state.datasetResult=null;state.hubPreviewMeta=null;state.archivePreviewMeta=null;state.datasetError="";state.datasetBusy=false;renderDatasets();
 };
 window.datasetInspect=async()=>{
   const file=state.datasetFile;if(!file||state.datasetBusy)return;
   const epoch=++state.datasetEpoch,settings=JSON.parse(JSON.stringify(state.datasetSettings));
-  state.datasetBusy=true;state.datasetResult=null;state.hubPreviewMeta=null;state.datasetError="";renderDatasets();
+  state.datasetBusy=true;state.datasetResult=null;state.hubPreviewMeta=null;state.archivePreviewMeta=null;state.datasetError="";renderDatasets();
   try{
     if(!file.name.toLowerCase().endsWith(".pgn"))throw new Error("Choose an uncompressed .pgn file.");
     if(!file.size)throw new Error("This file is empty. Choose a PGN containing recorded games.");
@@ -2167,6 +2167,7 @@ window.datasetExport=datasetExport;
 function datasetEmpty(){
   if(state.datasetBusy)return '<div class="dataset-empty"><div class="status-dot"></div><h2>Inspecting recorded games…</h2><p>Checking the local sample, not running a model.</p></div>';
   if(state.datasetMode==="hub")return hubEmpty();
+  if(state.datasetMode==="archive")return archiveExplainer();
   return '<div class="dataset-empty"><div class="dataset-emblem" aria-hidden="true">PGN</div><h2>Start with your game data.</h2><p>Select a file, set your filters and inspect the sample. You will see real game counts, exclusions and the training / validation split before exporting.</p></div>';
 }
 function datasetResults(){
@@ -2175,14 +2176,14 @@ function datasetResults(){
   const trainWidth=eligible?100*train.games/eligible:0;
   const limited=d.source.prefix_only||d.source.game_limit_reached;
   const warning=!eligible?"No eligible games. Adjust filters or choose another file.":!train.games?"No training games in this split. Change the seed or use more data.":d.settings.validation_percent&&!valid.games?"No validation games in this split. Change the seed or use more data.":"";
-  return `<section class="dataset-panel dataset-results"><div class="section-heading"><div><div class="eyebrow">INSPECTION COMPLETE</div><h2 id="dataset-result-title" tabindex="-1">${eligible} usable game${eligible===1?"":"s"}</h2><p class="quiet">${escapeHTML(d.source.repository||d.source.filename)} · ${datasetBytes(d.source.sample_bytes)} inspected</p></div><span class="status-pill ${limited?"muted":"good"}">${d.source.remote_preview?"API sample":limited?"Sample only":"File inspected"}</span></div>
-  ${d.source.remote_preview?hubPreviewNotice():limited?'<p class="dataset-notice">Only a bounded beginning of the file was inspected (up to 512 KiB / 250 games). These counts describe the sample, not the full dataset. Export contains only these selected games.</p>':""}
+  return `<section class="dataset-panel dataset-results"><div class="section-heading"><div><div class="eyebrow">INSPECTION COMPLETE</div><h2 id="dataset-result-title" tabindex="-1">${eligible} usable game${eligible===1?"":"s"}</h2><p class="quiet">${escapeHTML(d.source.repository||d.source.filename)} · ${datasetBytes(d.source.sample_bytes)} inspected</p></div><span class="status-pill ${limited?"muted":"good"}">${d.source.remote_archive_preview?"Archive sample":d.source.remote_preview?"API sample":limited?"Sample only":"File inspected"}</span></div>
+  ${d.source.remote_archive_preview?archivePreviewNotice():d.source.remote_preview?hubPreviewNotice():limited?'<p class="dataset-notice">Only a bounded beginning of the file was inspected (up to 512 KiB / 250 games). These counts describe the sample, not the full dataset. Export contains only these selected games.</p>':""}
   <div class="dataset-metrics"><article><small>Games inspected</small><strong>${d.inspected}</strong></article><article><small>Games retained</small><strong>${eligible}</strong></article><article><small>Games excluded</small><strong>${d.excluded}</strong></article><article><small>Move positions</small><strong>${positions.toLocaleString()}</strong></article></div>
   <div class="dataset-detail-grid"><article><h3>Game outcomes</h3>${Object.entries(datasetOutcome).map(([key,label])=>`<div class="dataset-bar-row"><span>${label}</span><b>${d.outcomes[key]}</b><div class="dataset-track"><i style="width:${eligible?100*d.outcomes[key]/eligible:0}%"></i></div></div>`).join("")}</article>
-  <article><h3>${d.source.remote_preview?"Cleaned sample split":"Training and validation"}</h3><div class="dataset-split-bar" aria-label="Training ${train.games} games; validation ${valid.games} games"><i style="width:${trainWidth}%"></i><i style="width:${eligible?100-trainWidth:0}%"></i></div><dl><div><dt>Training</dt><dd>${train.games} game${train.games===1?"":"s"} · ${train.positions} position${train.positions===1?"":"s"}</dd></div><div><dt>Validation</dt><dd>${valid.games} game${valid.games===1?"":"s"} · ${valid.positions} position${valid.positions===1?"":"s"}</dd></div></dl><p class="quiet">Entire games stay together. Exact duplicate move sequences cannot cross the split. Identical positions from different games can still overlap.</p></article></div>
+  <article><h3>${(d.source.remote_preview||d.source.remote_archive_preview)?"Cleaned sample split":"Training and validation"}</h3><div class="dataset-split-bar" aria-label="Training ${train.games} games; validation ${valid.games} games"><i style="width:${trainWidth}%"></i><i style="width:${eligible?100-trainWidth:0}%"></i></div><dl><div><dt>Training</dt><dd>${train.games} game${train.games===1?"":"s"} · ${train.positions} position${train.positions===1?"":"s"}</dd></div><div><dt>Validation</dt><dd>${valid.games} game${valid.games===1?"":"s"} · ${valid.positions} position${valid.positions===1?"":"s"}</dd></div></dl><p class="quiet">Entire games stay together. Exact duplicate move sequences cannot cross the split. Identical positions from different games can still overlap.</p></article></div>
   ${warning?`<p role="status" class="dataset-notice">${warning}</p>`:""}
   <section class="dataset-exclusions"><h3>Why games were excluded</h3>${Object.keys(d.exclusions).length?Object.entries(d.exclusions).map(([key,count])=>`<div><span>${escapeHTML(datasetReasons[key]||key)}</span><b>${count}</b></div>`).join(""):'<p class="quiet">No exclusions in this inspected sample.</p>'}</section>
-  ${eligible?`<section class="dataset-export"><div><div class="eyebrow">READY TO EXPORT</div><h3>Prepare your training files</h3><p class="quiet">Downloads include only the retained legal mainline, result and available player ratings. Names, comments and alternative moves are removed. Your original file stays unchanged.</p></div><div class="dataset-buttons"><button class="primary" id="dataset-clean" onclick="datasetExport('clean')">Download cleaned PGN</button><button class="ghost" onclick="datasetExport('train')" ${train.games?"":"disabled"}>Training PGN</button><button class="ghost" onclick="datasetExport('validation')" ${valid.games?"":"disabled"}>Validation PGN</button><button class="ghost" onclick="datasetExport('manifest')">Inspection report (.json)</button></div><p class="quiet">For the supervised stage in Training, use <code>chesslab-cleaned.pgn</code> in your notebook directory, seed <b>${d.settings.seed}</b>, validation <b>${d.settings.validation_percent}%</b> and a position limit at least ${Math.max(10,positions).toLocaleString()} to reproduce this split. Training stays disabled in ChessLab.</p><button class="ghost" id="dataset-link" onclick="datasetPrepareTraining()" ${datasetLinkReady(d)?"":"disabled"}>${d.source.remote_preview?"Download &amp; link cleaned sample →":"Download &amp; link to training →"}</button>${datasetLinkReady(d)?"":`<p class="quiet">A usable training split, a nonempty requested validation split and at most 200,000 positions are needed to link this dataset.</p>`}</section>`:""}
+  ${eligible?`<section class="dataset-export"><div><div class="eyebrow">READY TO EXPORT</div><h3>Prepare your training files</h3><p class="quiet">Downloads include only the retained legal mainline, result and available player ratings. Names, comments and alternative moves are removed. Your original file stays unchanged.</p></div><div class="dataset-buttons"><button class="primary" id="dataset-clean" onclick="datasetExport('clean')">Download cleaned PGN</button><button class="ghost" onclick="datasetExport('train')" ${train.games?"":"disabled"}>Training PGN</button><button class="ghost" onclick="datasetExport('validation')" ${valid.games?"":"disabled"}>Validation PGN</button><button class="ghost" onclick="datasetExport('manifest')">Inspection report (.json)</button></div><p class="quiet">For the supervised stage in Training, use <code>chesslab-cleaned.pgn</code> in your notebook directory, seed <b>${d.settings.seed}</b>, validation <b>${d.settings.validation_percent}%</b> and a position limit at least ${Math.max(10,positions).toLocaleString()} to reproduce this split. Training stays disabled in ChessLab.</p><button class="ghost" id="dataset-link" onclick="datasetPrepareTraining()" ${datasetLinkReady(d)?"":"disabled"}>${(d.source.remote_preview||d.source.remote_archive_preview)?"Download &amp; link cleaned sample →":"Download &amp; link to training →"}</button>${datasetLinkReady(d)?"":`<p class="quiet">A usable training split, a nonempty requested validation split and at most 200,000 positions are needed to link this dataset.</p>`}</section>`:""}
   <details class="dataset-provenance"><summary>Technical details &amp; fingerprints</summary><p>Parser: ${escapeHTML(d.parser)}. Outcome labels come from the PGN; this does not verify who actually won games ended by resignation or agreement.</p><p>SHA-256 of inspected bytes:</p><code>${escapeHTML(d.source.sample_sha256)}</code><p>SHA-256 of cleaned export:</p><code>${escapeHTML(d.clean_sha256)}</code></details></section>`;
 }
 function renderDatasets(){
@@ -2286,7 +2287,7 @@ window.trainingDatasetUnlink=id=>{
 function datasetTabs(){return `<div class="training-tabs dataset-tabs"><button class="${state.datasetMode==="local"?"active":""}" onclick="datasetModeChange('local')">Local PGN file</button><button class="${state.datasetMode==="hub"?"active":""}" onclick="datasetModeChange('hub')">Public dataset API</button><button class="${state.datasetMode==="archive"?"active":""}" onclick="datasetModeChange('archive')">Direct file link</button></div>`;}
 window.datasetModeChange=mode=>{
   if(!["local","hub","archive"].includes(mode))return;
-  ++state.datasetEpoch;state.datasetMode=mode;state.datasetResult=null;state.hubPreviewMeta=null;state.datasetError="";state.datasetBusy=false;renderDatasets();
+  ++state.datasetEpoch;state.datasetMode=mode;state.datasetResult=null;state.hubPreviewMeta=null;state.archivePreviewMeta=null;state.datasetError="";state.datasetBusy=false;renderDatasets();
 };
 function hubEmpty(){
   const m=state.hubPreviewMeta;
@@ -2304,7 +2305,7 @@ function hubSpec(){
 window.hubMappingToggle=open=>{state.hubMappingOpen=open;};
 window.hubField=(key,value)=>{
   state.hubSettings[key]=key==="max_rows"?Number(value):value;
-  state.datasetResult=null;state.hubPreviewMeta=null;state.datasetError="";
+  state.datasetResult=null;state.hubPreviewMeta=null;state.archivePreviewMeta=null;state.datasetError="";
   if(key==="layout"){state.hubMappingOpen=true;
     state.hubSettings.pgn_column=value==="moves"?"movetext":"text";renderDatasets();
   }else{
@@ -2328,7 +2329,7 @@ function renderHubDatasets(){
 }
 window.hubInspect=async()=>{
   if(state.datasetBusy)return;
-  const epoch=++state.datasetEpoch;state.datasetBusy=true;state.datasetResult=null;state.hubPreviewMeta=null;state.datasetError="";renderDatasets();
+  const epoch=++state.datasetEpoch;state.datasetBusy=true;state.datasetResult=null;state.hubPreviewMeta=null;state.archivePreviewMeta=null;state.datasetError="";renderDatasets();
   try{
     const r=await api("/api/datasets/hub-preview",{method:"POST",body:JSON.stringify(hubSpec())});
     if(epoch!==state.datasetEpoch)return;
@@ -2388,15 +2389,22 @@ function archiveFormatFromURL(url){
 }
 window.archiveField=(key,value)=>{
   state.archiveSettings[key]=["max_games","network_mib","expanded_mib"].includes(key)?Number(value):value;
-  state.datasetError="";
+  state.datasetResult=null;state.archivePreviewMeta=null;state.datasetError="";
   if(key==="url"){
-    const format=archiveFormatFromURL(value);if(format&&format!==state.archiveSettings.format){
+    const format=archiveFormatFromURL(value);
+    if(format&&format!==state.archiveSettings.format){
       state.archiveSettings.format=format;if(format!=="zip")state.archiveSettings.zip_member="";renderDatasets();return;
     }
   }
   if(key==="format"){if(value!=="zip")state.archiveSettings.zip_member="";renderDatasets();return;}
   document.querySelector(".dataset-controls [role=alert]")?.remove();
-};
+  const supported=archiveSupported(state.archiveSettings);
+  const preview=document.getElementById("archive-preview"),link=document.getElementById("archive-link"),out=document.getElementById("dataset-output");
+  if(preview)preview.disabled=!supported;
+  if(link)link.className=(supported?"ghost":"primary")+" graph-full";
+  if(out)out.innerHTML=datasetEmpty();
+};function archiveSupported(a){try{const u=new URL(a.url);return u.origin==="https://database.lichess.org"&&!u.username&&!u.password&&!u.search&&!u.hash&&/^\/(broadcast\/lichess_db_broadcast|standard\/lichess_db_standard_rated)_\d{4}-(0[1-9]|1[0-2])\.pgn\.(zip|zst)$/.test(u.pathname)&&archiveFormatFromURL(a.url)===a.format;}catch{return false;}}
+window.archiveExample=()=>{state.archiveSettings.url="https://database.lichess.org/broadcast/lichess_db_broadcast_2026-11.pgn.zip";state.archiveSettings.format="zip";state.archiveSettings.zip_member="";state.datasetResult=null;state.archivePreviewMeta=null;state.datasetError="";renderDatasets();};
 function archiveSpec(){
   const s=state.datasetSettings;
   return {...state.archiveSettings,split_seed:s.seed,validation_percent:s.validation_percent,min_rating:s.min_rating,max_rating:s.max_rating,min_plies:s.min_plies,max_plies:s.max_plies,outcomes:[...s.outcomes]};
@@ -2404,16 +2412,14 @@ function archiveSpec(){
 function renderArchiveDatasets(){
   const a=state.archiveSettings,s=state.datasetSettings,disabled=state.datasetBusy?"disabled":"";
   const num=(key,label,min,max,local=false)=>`<label class="graph-field"><span>${label}</span><input type="number" min="${min}" max="${max}" value="${local?s[key]:a[key]}" ${disabled} onchange="${local?"datasetField":"archiveField"}('${key}',this.value)"></label>`;
-  app.innerHTML=nav()+`<main class="research-shell dataset-shell"><div class="graph-header"><div><div class="eyebrow">CHESSLAB / DIRECT ARCHIVE STREAMING</div><h1>Big files. Small reads<span>.</span></h1><p>Link a public HTTPS chess-game file, define safe read limits, then stream it from your own training notebook without a complete local download.</p></div><span class="studio-badge">NOTEBOOK STREAM<small>No server file fetch</small></span></div>${datasetTabs()}
-  <div class="dataset-grid"><section class="dataset-panel dataset-controls"><div class="eyebrow">01 / DIRECT FILE LINK</div><h2>Connect a chess archive</h2><p class="quiet">Paste a direct public HTTPS file URL, not a website page. No private tokens, signed query strings or local network addresses.</p>
+  app.innerHTML=nav()+`<main class="research-shell dataset-shell"><div class="graph-header"><div><div class="eyebrow">CHESSLAB / DIRECT ARCHIVE STREAMING</div><h1>Big files. Small reads<span>.</span></h1><p>Link a public HTTPS chess-game file, define safe read limits, then stream it from your own training notebook without a complete local download.</p></div><span class="studio-badge">NOTEBOOK STREAM<small>Official Lichess preview</small></span></div>${datasetTabs()}
+  <div class="dataset-grid"><section class="dataset-panel dataset-controls"><div class="eyebrow">01 / DIRECT FILE LINK</div><h2>Connect a chess archive</h2><p class="quiet">Paste a direct public HTTPS file URL, not a website page. No private tokens, signed query strings or local network addresses. Official Lichess monthly archives can be previewed here; other file links use your notebook probe.</p><button class="ghost graph-full" onclick="archiveExample()" ${disabled}>Use a public Lichess ZIP example</button>
   <div class="hub-source-fields"><label class="graph-field"><span>Direct PGN or archive URL</span><input id="archive-url" type="url" maxlength="2000" placeholder="https://…/games.pgn.zst" value="${escapeHTML(a.url)}" ${disabled} onchange="archiveField('url',this.value)"></label><label class="graph-field"><span>File format</span><select id="archive-format" ${disabled} onchange="archiveField('format',this.value)">${Object.entries(archiveFormats).map(([k,v])=>`<option value="${k}" ${a.format===k?"selected":""}>${v}</option>`).join("")}</select></label>${a.format==="zip"?`<label class="graph-field"><span>PGN member inside ZIP (optional if exactly one)</span><input id="archive-member" maxlength="400" placeholder="folder/games.pgn" value="${escapeHTML(a.zip_member)}" ${disabled} onchange="archiveField('zip_member',this.value)"></label><p class="dataset-notice">ZIP needs HTTP partial-file (byte-range) support. If the host ignores Range, the notebook stops without reading the complete archive.</p>`:a.format==="zstd"?'<p class="quiet">Zstandard support uses the optional zstandard package in your notebook environment. Lichess monthly game archives use this format.</p>':""}</div>
-  <h3>Read limits</h3><div class="dataset-fields">${num("network_mib","Download limit (MiB)",1,512)}${num("expanded_mib","Uncompressed data limit (MiB)",1,1024)}${num("max_games","Games to inspect",1,100000)}</div><p class="quiet">The notebook stops at these budgets or the supervised stage's position limit. Only complete parsed games before a limit are retained.</p>
+  <h3>Read limits</h3><div class="dataset-fields">${num("network_mib","Download limit (MiB)",1,512)}${num("expanded_mib","Uncompressed data limit (MiB)",1,1024)}${num("max_games","Notebook game limit",1,100000)}</div><p class="quiet">The notebook stops at these budgets or the supervised stage's position limit. Only complete parsed games before a limit are retained.</p>
   <h3>Game filters &amp; split</h3><div class="dataset-fields">${num("min_rating","Minimum rating",0,4000,true)}${num("max_rating","Maximum rating",0,4000,true)}${num("min_plies","Minimum game moves",1,1000,true)}${num("max_plies","Maximum game moves",1,1000,true)}${num("validation_percent","Validation games (%)",0,50,true)}${num("seed","Data split seed",0,2147483647,true)}</div>
   <fieldset class="dataset-outcomes"><legend>Keep game outcomes</legend>${Object.entries(datasetOutcome).map(([key,label])=>`<label><input type="checkbox" ${s.outcomes.includes(key)?"checked":""} ${disabled} onchange="datasetOutcomeChange('${key}',this.checked)">${label}</label>`).join("")}</fieldset>
-  <button class="primary graph-full" id="archive-link" ${disabled} onclick="archivePrepareTraining()">${state.datasetBusy?"Validating…":"Review archive in Training →"}</button>${state.datasetError?`<p class="dataset-notice" role="alert">${escapeHTML(state.datasetError)}</p>`:""}<p class="graph-foot">Validation checks the link format only. The website never opens arbitrary remote file URLs.</p></section>
-  <section class="dataset-panel archive-explainer"><div class="eyebrow">HOW STREAMING WORKS</div><h2>Read what you need.</h2><p class="quiet">Even if the remote archive is 30 GB, the reference notebook never asks to save the entire archive. It reads progressively or requests only the required ZIP byte ranges.</p>
-  <div class="archive-flow"><article><span>01</span><div><strong>Link a public file</strong><p>Use a direct PGN, gzip, Zstandard, or ZIP link.</p></div></article><article><span>02</span><div><strong>Set resource limits</strong><p>Control downloaded bytes, decompressed bytes, games and encoded positions. ZIP members are read, never extracted to disk.</p></div></article><article><span>03</span><div><strong>Check connectivity without training</strong><p>In your exported notebook, set CHECK_REMOTE_DATA to True and keep RUN_TRAINING False. It tests a small bounded set of games.</p></div></article><article><span>04</span><div><strong>Train only when ready</strong><p>Enable training yourself. Source filters and a repeatable game-level split are included. The reference trainer buffers only its configured position budget.</p></div></article></div>
-  <details class="dataset-provenance"><summary>Supported links and limitations</summary><p>Public HTTPS links; no signed URLs, private data credentials or encrypted archives. ZIP must support byte ranges and contain one selected PGN. A file may change; this is not an immutable fingerprint of the entire remote source. Package Zstandard is optional in Jupyter.</p></details></section></div></main>`;
+  <button class="primary graph-full" id="archive-preview" ${!archiveSupported(a)||state.datasetBusy?"disabled":""} onclick="archiveInspect()">${state.datasetBusy?"Working…":"Preview official archive sample"}</button><button class="${archiveSupported(a)?"ghost":"primary"} graph-full" id="archive-link" ${disabled} onclick="archivePrepareTraining()">Review archive in Training →</button>${state.datasetError?`<p class="dataset-notice" role="alert">${escapeHTML(state.datasetError)}</p>`:""}<p class="graph-foot">Only official Lichess archive URLs are previewed by the website. Link validation does not fetch other sources; use the notebook probe.</p></section>
+  <div id="dataset-output">${datasetResults()}</div></div></main>`;
 }
 window.archivePrepareTraining=async()=>{
   if(state.datasetBusy)return;const epoch=++state.datasetEpoch;state.datasetBusy=true;state.datasetError="";renderDatasets();
@@ -2459,3 +2465,22 @@ function trainingArchiveBound(stage){
 }
 window.trainingArchiveRestore=id=>{const st=state.trainingSpec?.stages.find(x=>x.id===id);if(!st?.archive_source||state.trainingExporting)return;st.params.validation_percent=st.archive_source.validation_percent;trainingChanged();};
 window.trainingArchiveUnlink=id=>{const st=state.trainingSpec?.stages.find(x=>x.id===id);if(!st?.archive_source||state.trainingExporting)return;delete st.archive_source;state.trainingMessage="Archive unlinked. Your original local PGN setting is available again.";trainingChanged();};
+function archiveExplainer(){return `<section class="dataset-panel archive-explainer"><div class="eyebrow">HOW STREAMING WORKS</div><h2>Read what you need.</h2><p class="quiet">Even if the remote archive is 30 GB, the reference notebook never asks to save the entire archive. It reads progressively or requests only the required ZIP byte ranges.</p>
+  <div class="archive-flow"><article><span>01</span><div><strong>Link a public file</strong><p>Use a direct PGN, gzip, Zstandard, or ZIP link.</p></div></article><article><span>02</span><div><strong>Set resource limits</strong><p>Control downloaded bytes, decompressed bytes, games and encoded positions. ZIP members are read, never extracted to disk.</p></div></article><article><span>03</span><div><strong>Check connectivity without training</strong><p>In your exported notebook, set CHECK_REMOTE_DATA to True and keep RUN_TRAINING False. It tests a small bounded set of games.</p></div></article><article><span>04</span><div><strong>Train only when ready</strong><p>Enable training yourself. Source filters and a repeatable game-level split are included. The reference trainer buffers only its configured position budget.</p></div></article></div>
+  <details class="dataset-provenance"><summary>Supported links and limitations</summary><p>Public HTTPS links; no signed URLs, private data credentials or encrypted archives. ZIP must support byte ranges and contain one selected PGN. A file may change; this is not an immutable fingerprint of the entire remote source. Package Zstandard is optional in Jupyter.</p></details></section>`;}
+
+
+function archivePreviewNotice(){
+  const m=state.archivePreviewMeta;if(!m)return "";
+  return `<p class="dataset-notice">Official Lichess archive sample only: ${datasetBytes(m.sample_bytes)} of decoded PGN inspected, at most ${m.network_mib_limit} MiB of compressed response data and ${m.expanded_mib_limit} MiB expanded data. ${m.truncated?"Any potentially incomplete final game is excluded. ":""}Counts describe this sample, not the whole archive or streamed training split. Source hash refers to the decoded sample bytes.</p>`;
+}
+window.archiveInspect=async()=>{
+  if(state.datasetBusy||!archiveSupported(state.archiveSettings))return;
+  const epoch=++state.datasetEpoch;state.datasetBusy=true;state.datasetResult=null;state.archivePreviewMeta=null;state.datasetError="";renderDatasets();
+  try{
+    const response=await api("/api/datasets/archive-preview",{method:"POST",body:JSON.stringify(archiveSpec())});
+    if(epoch!==state.datasetEpoch)return;
+    state.datasetResult=response.inspection;state.archivePreviewMeta=response.preview;
+  }catch(e){if(epoch===state.datasetEpoch)state.datasetError=e.message;}
+  finally{if(epoch===state.datasetEpoch){state.datasetBusy=false;if(state.view==="datasets"){renderDatasets();const title=document.getElementById("dataset-result-title");if(title){title.focus({preventScroll:true});title.scrollIntoView({block:"nearest"});}}}}
+};

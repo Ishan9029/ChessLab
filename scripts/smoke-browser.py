@@ -57,21 +57,25 @@ def run():
         # Keep the routine regression deterministic and avoid polling the public API
         # for every unrelated release. Set CHESSLAB_SMOKE_LIVE_HUB=1 for a real API run.
         live_hub=os.environ.get("CHESSLAB_SMOKE_LIVE_HUB")=="1"
-        if live_hub:
-            command=[sys.executable,"-B","-m","uvicorn","server.main:app","--host","127.0.0.1","--port",str(port)]
-        else:
-            fixture_code="""
+        live_archive=os.environ.get("CHESSLAB_SMOKE_LIVE_ARCHIVE")=="1"
+        fixture_code="""
 from server import main
 from server.hub_source import inspect_hub
-import uvicorn, sys
+from server.archive_preview import inspect_archive_preview
+import os,uvicorn,sys
 rows=[{'movetext':m,'Result':r,'WhiteElo':1800,'BlackElo':1900} for m,r in [
 ('1. e4 e5 1-0','1-0'),('1. d4 d5 0-1','0-1'),('1. c4 c5 1/2-1/2','1/2-1/2'),
 ('1. Nf3 Nf6 1-0','1-0'),('1. b3 b6 0-1','0-1'),('1. g3 g6 1/2-1/2','1/2-1/2')]]
 payload={'features':[{'name':k} for k in rows[0]],'rows':[{'row':r,'truncated_cells':[]} for r in rows]}
-main.inspect_hub=lambda source:inspect_hub(source,fetcher=lambda _:payload)
+if os.environ.get('CHESSLAB_SMOKE_LIVE_HUB')!='1':
+    main.inspect_hub=lambda source:inspect_hub(source,fetcher=lambda _:payload)
+if os.environ.get('CHESSLAB_SMOKE_LIVE_ARCHIVE')!='1':
+    from server.hub_source_runtime import hub_row_pgn
+    pgn=''.join(hub_row_pgn(row,{'layout':'moves','pgn_column':'movetext','result_column':'Result','white_rating_column':'WhiteElo','black_rating_column':'BlackElo'}) for row in rows).encode()
+    main.inspect_archive_preview=lambda source:inspect_archive_preview(source,reader=lambda _:(pgn,False))
 uvicorn.run(main.app,host='127.0.0.1',port=int(sys.argv[1]))
 """
-            command=[sys.executable,"-B","-c",fixture_code,str(port)]
+        command=[sys.executable,"-B","-c",fixture_code,str(port)]
         server = subprocess.Popen(command,cwd=ROOT,env=env,stdout=subprocess.DEVNULL,
                                   stderr=subprocess.DEVNULL,creationflags=flags)
         browser = None
@@ -945,6 +949,25 @@ uvicorn.run(main.app,host='127.0.0.1',port=int(sys.argv[1]))
                 js("document.querySelector('#archive-url').value="+json.dumps(source_url)+";document.querySelector('#archive-url').dispatchEvent(new Event('change'))")
                 assert js("document.querySelector('#archive-format').value")=="zip"
                 assert js("document.querySelector('.dataset-controls').textContent.includes('byte-range')")
+                assert not js("document.querySelector('#archive-preview').disabled")
+                js("document.querySelector('#archive-preview').click()")
+                wait_for(lambda:js("!!document.querySelector('#dataset-result-title')"),timeout=50)
+                archive_retained=int(js("document.querySelector('.dataset-metrics article:nth-child(2) strong').textContent"))
+                assert archive_retained>0 and (live_archive or archive_retained==6)
+                assert js("document.querySelector('.dataset-results').textContent.includes('Official Lichess archive sample only')")
+                qa_view("archive-source-preview",".dataset-results","Data")
+                ap_downloads=Path(temp)/"archive-preview-downloads";ap_downloads.mkdir()
+                call("Browser.setDownloadBehavior",{"behavior":"allow","downloadPath":str(ap_downloads)})
+                js("datasetExport('manifest');datasetExport('clean')")
+                wait_for(lambda:(ap_downloads/"chesslab-dataset-manifest.json").is_file() and (ap_downloads/"chesslab-cleaned.pgn").is_file(),timeout=20)
+                ap_manifest=json.loads((ap_downloads/"chesslab-dataset-manifest.json").read_text(encoding="utf-8"))
+                assert ap_manifest["source"]["remote_archive_preview"] and ap_manifest["source"]["archive_url"]==source_url
+                assert ap_manifest["source"]["file_bytes"] is None
+                assert hashlib.sha256((ap_downloads/"chesslab-cleaned.pgn").read_bytes()).hexdigest()==ap_manifest["clean_sha256"]
+                js("datasetField('min_rating',4000)")
+                assert js("!document.querySelector('#dataset-clean')")
+                js("datasetField('min_rating',0)")
+                print("Official archive preview smoke:", "live Lichess archive" if live_archive else "bounded fixture",archive_retained,"retained games, actual cleaned file and report download.")
                 js("archiveField('network_mib',2);archiveField('expanded_mib',2)")
                 js("document.querySelector('#archive-link').click()")
                 wait_for(lambda:js("document.querySelector('#training-archive-review')&&!document.querySelector('#training-archive-apply').disabled"))
@@ -978,7 +1001,7 @@ uvicorn.run(main.app,host='127.0.0.1',port=int(sys.argv[1]))
                 wait_for(lambda:js("!!document.querySelector('#training-archive-bound')"))
                 js("document.querySelector('#training-archive-bound button:nth-of-type(2)').click()")
                 wait_for(lambda:js("!!document.querySelector('#train-pgn_path')"))
-                print("Archive source smoke: direct URL validation, detected ZIP format, bounded configuration, review/link, notebook probe defaults, export/import and unlink. No remote file fetched by web app or training started.")
+                print("Archive source smoke: direct URL validation, detected ZIP format, bounded configuration, review/link, notebook probe defaults, export/import and unlink. Link validation fetched no arbitrary remote file; training disabled.")
                 # The new dashboard reads only actual isolated experiment records.
                 call("Emulation.setDeviceMetricsOverride", {"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
                 js("goHome()")

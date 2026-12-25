@@ -109,14 +109,14 @@ def _canonical(game, result, white, black):
     return clean.accept(chess.pgn.StringExporter(headers=True, variations=False, comments=False)) + "\n\n"
 
 
-def inspect_dataset(request: DatasetRequest):
+def inspect_dataset(request: DatasetRequest, *, force_prefix=False):
     try:
         raw = base64.b64decode(request.sample, validate=True)
     except (ValueError, binascii.Error) as exc:
         raise ValueError("The PGN sample could not be decoded.") from exc
     if not raw or len(raw) != min(request.source_bytes, MAX_BYTES):
         raise ValueError("Sample length does not match the declared file size.")
-    prefix = len(raw) < request.source_bytes
+    prefix = len(raw) < request.source_bytes or force_prefix
     try:
         # A prefix can end inside a multi-byte UTF-8 character. Ignore only that partial sequence.
         import codecs
