@@ -101,3 +101,6 @@ Open Diagnostics and choose two installed engines/checkpoints with separate pres
 - [Development journal and design decisions](docs/DEVELOPMENT_JOURNAL.md)
 - [Architecture and contributor guide](docs/ARCHITECTURE.md)
 - [Product roadmap](PROJECT_ROADMAP.md)
+
+### Version Lab
+From chesslab-dev, run `.\scripts\run-version-lab.ps1` and open http://127.0.0.1:8002 to compare tagged releases in one browser window. Each release keeps independent test data; active games or experiments must finish before switching. See the [contributor guide](docs/ARCHITECTURE.md#compare-released-versions-version-lab-v21).
