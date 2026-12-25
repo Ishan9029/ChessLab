@@ -148,6 +148,30 @@ uvicorn.run(main.app,host='127.0.0.1',port=int(sys.argv[1]))
                 assert js("document.querySelector('.dash-benchmark').textContent.includes('No benchmark results yet')")
                 qa_view("overview",".research-hero","Overview")
                 shot("preview-home.png")
+                assert js("document.querySelectorAll('.nav-item').length")==11
+                assert js("document.querySelector('.candidate-badge').textContent.includes('candidate')")==("RELEASE_CANDIDATE=true" in (ROOT/"static/app.js").read_text(encoding="utf-8").replace(" ",""))
+                assert js("document.fonts.check('500 14px Inter')")
+                for w,h in ((390,844),(320,640)):
+                    call("Emulation.setDeviceMetricsOverride",{"width":w,"height":h,"deviceScaleFactor":1,"mobile":True})
+                    time.sleep(.15)
+                    js("document.querySelector('.nav-toggle').focus()")
+                    call("Input.dispatchKeyEvent",{"type":"rawKeyDown","key":" ","code":"Space","windowsVirtualKeyCode":32})
+                    call("Input.dispatchKeyEvent",{"type":"keyUp","key":" ","code":"Space","windowsVirtualKeyCode":32})
+                    wait_for(lambda:js("document.querySelector('.nav-toggle').getAttribute('aria-expanded')==='true'"))
+                    assert js("document.querySelectorAll('.nav-expanded .nav-item').length===11")
+                    assert js("document.documentElement.scrollWidth<=innerWidth+1")
+                    shot(f"qa-all-tools-{w}.png")
+                    call("Input.dispatchKeyEvent",{"type":"rawKeyDown","key":"Escape","code":"Escape","windowsVirtualKeyCode":27})
+                    call("Input.dispatchKeyEvent",{"type":"keyUp","key":"Escape","code":"Escape","windowsVirtualKeyCode":27})
+                    assert js("document.querySelector('.nav-toggle').getAttribute('aria-expanded')==='false' && document.activeElement===document.querySelector('.nav-toggle')")
+                js("document.querySelector('.nav-toggle').click()")
+                js("Array.from(document.querySelectorAll('.nav-item')).find(b=>b.textContent==='Data').click()")
+                wait_for(lambda:js("document.querySelector('[aria-current=page]')?.textContent==='Data' && !!document.querySelector('.dataset-grid')"))
+                assert js("document.querySelector('.nav-toggle').getAttribute('aria-expanded')==='false'")
+                js("goHome()")
+                wait_for(lambda:js("!!document.querySelector('.research-hero')"))
+                call("Emulation.setDeviceMetricsOverride",{"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
+                print("New navigation: all 11 tools, real Space and Escape, 320/390px menus and actual Data navigation.")
                 js("document.querySelector('button[onclick=\"goCatalog()\"]').click()")
                 wait_for(lambda: js("document.querySelectorAll('.model-card').length>0"))
                 print("Model library cards:", js("document.querySelectorAll('.model-card').length"))
@@ -753,7 +777,11 @@ uvicorn.run(main.app,host='127.0.0.1',port=int(sys.argv[1]))
                     doc=call("DOM.getDocument")["root"]["nodeId"]
                     target=call("DOM.querySelector",{"nodeId":doc,"selector":"input[type=file]"})["nodeId"]
                     assert target
+                    notebook_epoch=js("Number(document.querySelector('.notebook-workspace')?.dataset.importEpoch||0)") if path.suffix.lower()==".ipynb" else None
                     call("DOM.setFileInputFiles",{"nodeId":target,"files":[str(path)]})
+                    if notebook_epoch is not None:
+                        wait_for(lambda:js("Number(document.querySelector('.notebook-workspace')?.dataset.importEpoch||0)>"+str(notebook_epoch)))
+                        assert js("document.querySelector('.notebook-workspace .graph-panel-head h2').textContent")==path.stem
                 import_file(notebook_file)
                 wait_for(lambda:js("document.querySelectorAll('[data-nb-index]').length>10"))
                 js("document.querySelector('button[onclick=\"notebookWorkflow()\"]').click()")

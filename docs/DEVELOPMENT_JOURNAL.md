@@ -189,3 +189,10 @@ Product goal: a platform on which researchers can build models without code, com
 5. Review diffs, run the regression suite and note exact verification limits. Commit a descriptive change. Merge only into clean development when safe.
 6. Assign a new minor version for improvements within a stage or a major version for a new stage. Update release history, version label and annotated immutable local tag.
 7. Refresh the local preview only if idle and identified as the managed process. Verify health. Leave original main unchanged.
+
+## Unreleased design candidate 5.0 - Obsidian Study (25 Dec)
+**Problem:** the owner requested a major premium UI overhaul and full research period before implementation, without sacrificing existing functionality.
+**Decision:** maintain the checked-out v4.4 release and original project untouched; research credibility, visual hierarchy, accessible controls, design of data workstations and chess interfaces for 30 minutes. Explore palette, typography, board and mobile layout using locally rendered studies. The research record and measured QA are in [PREMIUM_DESIGN_RESEARCH.md](PREMIUM_DESIGN_RESEARCH.md).
+**Implementation:** grouped navigation; original editorial overview; restrained graphite/sage/champagne theme; consistent form, data, evidence and status components; locally licensed type and vector chess assets; compact Studio and training workspace controls. Improve notebook-loading feedback and fix the stale import race discovered by repeated regression; preserve actual graph, game, training and dataset data contracts.
+**Evidence:** 107 Python + 2 frontend tests, 190 browser screen/width checks, additional mobile menu and keyboard checks; real CPU-only engines and model, replay, graph gestures, notebook exports/imports, data preview/linking and reduced motion. Candidate UI shows 5.0 explicitly as not released.
+**Gate:** candidate available separately on localhost:8003; no v5.0 tag or merge; wait for explicit owner approval. No training, deployment or original data changes.

@@ -1,18 +1,19 @@
-const APP_VERSION = "4.4";
+const APP_VERSION = "5.0";
+const RELEASE_CANDIDATE = true;
 
 const PIECES = {
-  P: "/static/pieces/wp.png",
-  N: "/static/pieces/wknight.png",
-  B: "/static/pieces/wb.png",
-  R: "/static/pieces/wr.png",
-  Q: "/static/pieces/wq.png",
-  K: "/static/pieces/wk.png",
-  p: "/static/pieces/bp.png",
-  n: "/static/pieces/bknight.png",
-  b: "/static/pieces/bb.png",
-  r: "/static/pieces/br.png",
-  q: "/static/pieces/bq.png",
-  k: "/static/pieces/bk.png",
+  P: "/static/pieces/chessnut/wP.svg",
+  N: "/static/pieces/chessnut/wN.svg",
+  B: "/static/pieces/chessnut/wB.svg",
+  R: "/static/pieces/chessnut/wR.svg",
+  Q: "/static/pieces/chessnut/wQ.svg",
+  K: "/static/pieces/chessnut/wK.svg",
+  p: "/static/pieces/chessnut/bP.svg",
+  n: "/static/pieces/chessnut/bN.svg",
+  b: "/static/pieces/chessnut/bB.svg",
+  r: "/static/pieces/chessnut/bR.svg",
+  q: "/static/pieces/chessnut/bQ.svg",
+  k: "/static/pieces/chessnut/bK.svg",
 };
 
 const app = document.getElementById("app");
@@ -41,7 +42,7 @@ const state = {
     levelB: 2,
     colors: "a_white",
   },
-  pendingArchiveSource:null,pendingHubSource:null,pendingTrainingDataset:null,datasetTransferTarget:"",trainingSpec:null,trainingCatalog:null,trainingValidation:null,trainingTab:"workflow",trainingSelected:null,trainingBusy:false,trainingExporting:false,trainingEpoch:0,trainingError:"",trainingMessage:"",notebook:null,notebookIndex:0,notebookName:"",
+  pendingArchiveSource:null,pendingHubSource:null,pendingTrainingDataset:null,datasetTransferTarget:"",trainingSpec:null,trainingCatalog:null,trainingValidation:null,trainingTab:"workflow",trainingSelected:null,trainingBusy:false,trainingExporting:false,trainingEpoch:0,trainingError:"",trainingMessage:"",notebook:null,notebookIndex:0,notebookName:"",notebookImporting:false,notebookImportEpoch:0,
   graphViewportZoom:1, graphSpec:null,graphOps:{},graphTemplates:[],graphLibrary:[],graphAnalysis:null,graphSelected:null,graphConnect:null,graphSaved:null,graphParent:null,graphTemplate:"blank",graphBusy:false,graphSaving:false,graphEpoch:0,graphError:"",
   studioDesign:{name:"SONOX Small",channels:128,blocks:10,parent_id:null}, studioTemplates:[], studioDesigns:[], studioAnalysis:null, studioStage:"trunk", studioParent:null, studioSaved:null, studioEpoch:0, studioBusy:false, studioSaving:false, studioError:"",
   game: null,
@@ -153,24 +154,57 @@ function render() {
   else if (state.view === "replay") renderReplay();
 }
 
+let previousNavigationKey = "";
 function ensureActiveNavigation(){
   const nav=app.querySelector?.(".research-nav nav"),item=nav?.querySelector(".nav-current");
   if(!nav||!item)return;
   const r=nav.getBoundingClientRect(),b=item.getBoundingClientRect();
   if(b.right>r.right)nav.scrollLeft+=b.right-r.right+7;
   else if(b.left<r.left)nav.scrollLeft-=r.left-b.left+7;
+  if(window.matchMedia?.("(min-width: 1180px)").matches){
+    if(b.bottom>r.bottom)nav.scrollTop+=b.bottom-r.bottom+7;
+    else if(b.top<r.top)nav.scrollTop-=r.top-b.top+7;
+  }
 }
-window.addEventListener?.("resize",()=>window.requestAnimationFrame?.(ensureActiveNavigation));
-function nav() {
+function setNavigationExpanded(open,restoreFocus=false){
+  const header=app.querySelector?.(".research-nav"),button=header?.querySelector(".nav-toggle");
+  if(!header||!button)return;
+  header.classList.toggle("nav-expanded",open);
+  button.setAttribute("aria-expanded",String(open));
+  button.querySelector("span").textContent=open?"Close tools":"All tools";
+  if(!open)window.requestAnimationFrame?.(ensureActiveNavigation);
+  if(restoreFocus)button.focus();
+}
+window.toggleNavigation=()=>setNavigationExpanded(!app.querySelector?.(".research-nav")?.classList.contains("nav-expanded"));
+document.addEventListener?.("keydown",e=>{
+  if(e.key==="Escape"&&app.querySelector?.(".research-nav.nav-expanded")){
+    setNavigationExpanded(false,true);e.preventDefault();
+  }
+});
+window.addEventListener?.("resize",()=>{
+  if(window.matchMedia?.("(min-width: 1180px)").matches)setNavigationExpanded(false);
   window.requestAnimationFrame?.(ensureActiveNavigation);
-  const items=[
-    ["Overview","goHome()","home"],["Models","goCatalog()","catalog"],["Compare","openSetup('arena')","setup"],
-    ["Benchmarks","goBenchmarks()","benchmarks"],["Diagnostics","goDiagnostics()","diagnostics"],
-    ["Studio","goGraph()","graph"],["Data","goDatasets()","datasets"],["Training","goTraining()","training"],["History","goHistory()","history"]
+});
+function nav(){
+  const groups=[
+    ["Workspace",[["Overview","goHome()","home","overview"],["Models","goCatalog()","catalog","layers"]]],
+    ["Develop",[["Studio","goGraph()","graph","graph"],["Data","goDatasets()","datasets","data"],["Training","goTraining()","training","train"]]],
+    ["Evaluate",[["Compare","openSetup('arena')","setup","compare"],["Benchmarks","goBenchmarks()","benchmarks","chart"],["Diagnostics","goDiagnostics()","diagnostics","target"],["History","goHistory()","history","history"]]],
+    ["Play",[["Vs computer","openSetup('vs_engine')","play-computer","play"],["Pass and play","openSetup('pass_and_play')","play-local","people"]]]
   ];
-  const active=state.view==="studio"?"graph":state.view==="replay"?"history":state.view==="setup"&&state.setupMode!=="arena"?"":state.view==="game"&&state.game?.mode==="arena"?"setup":state.view;
-  return `<header class="topbar research-nav"><button class="brand research-brand" onclick="goHome()" aria-label="ChessLab home"><span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="5" width="22" height="22" rx="5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9 16h14M16 9v14M9 9l14 14" stroke="currentColor" stroke-width="1.3" opacity=".8"/><circle cx="9" cy="9" r="2.4" fill="currentColor"/><circle cx="23" cy="23" r="2.4" fill="currentColor"/><circle cx="16" cy="16" r="3" fill="currentColor"/></svg></span><span class="brand-word">Chess<span>Lab</span></span><small class="version-tag">v${APP_VERSION}</small></button>
-  <nav aria-label="Main navigation">${items.map(([label,action,view])=>`<button class="ghost nav-item ${active===view?"nav-current":""}" onclick="${action}" ${active===view?'aria-current="page"':""}>${label}</button>`).join("")}</nav></header>`;
+  const playMode=state.view==="game"?state.game?.mode:state.setupMode;
+  const active=state.view==="studio"?"graph":state.view==="replay"?"history":
+    (state.view==="setup"||state.view==="game")?(playMode==="arena"?"setup":playMode==="pass_and_play"?"play-local":"play-computer"):state.view;
+  const group=groups.find(([,items])=>items.some(([, ,view])=>view===active));
+  const current=group?.[1].find(([, ,view])=>view===active)?.[0]||"Workspace";
+  const key=state.view+":"+active+(state.view==="datasets"?":"+state.datasetMode:"");
+  const changed=key!==previousNavigationKey;previousNavigationKey=key;
+  window.requestAnimationFrame?.(()=>{
+    ensureActiveNavigation();
+    if(changed){window.scrollTo?.(0,0);document.title=current+" | ChessLab";}
+  });
+  return `<header class="topbar research-nav"><div class="brand-row"><button class="brand research-brand" onclick="goHome()" aria-label="ChessLab home"><span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 23V9h14"/><rect x="5" y="19" width="10" height="9" rx="2" fill="currentColor" stroke="none"/><rect x="5" y="4" width="10" height="10" rx="2" fill="currentColor" stroke="none"/><rect x="19" y="4" width="9" height="10" rx="2" fill="currentColor" stroke="none"/><circle cx="24" cy="24" r="3.2"/></svg></span><span class="brand-word">Chess<span>Lab</span></span><small class="version-tag">v${APP_VERSION}</small></button><button type="button" class="nav-toggle" aria-expanded="false" aria-controls="workspace-navigation" onclick="toggleNavigation()"><span>All tools</span><svg viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="2" fill="none"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div>
+  <div class="nav-caption">RESEARCH WORKSPACE</div><nav id="workspace-navigation" aria-label="Main navigation">${groups.map(([name,items])=>`<div class="nav-group"><span class="nav-group-label">${name}</span>${items.map(([label,action,view,icon])=>`<button class="ghost nav-item ${["home","graph","benchmarks"].includes(view)?"nav-primary":""} ${active===view?"nav-current":""}" onclick="${action}" ${active===view?'aria-current="page"':""}>${dashIcon(icon)}<span>${label}</span></button>`).join("")}</div>`).join("")}</nav><div class="nav-foot"><span class="nav-local"><i></i> Local workspace</span><small>Model training is designed here, not executed.</small>${RELEASE_CANDIDATE?'<span class="nav-candidate">Design candidate · not released</span>':""}</div></header><div class="workspace-context"><span>${group?.[0]||"Workspace"} <i>/</i> <strong>${escapeHTML(current)}</strong></span>${RELEASE_CANDIDATE?'<span class="candidate-badge">'+APP_VERSION+' candidate <span>· not released</span></span>':'<span class="candidate-badge">Local workspace</span>'}</div>`;
 }
 
 function goHome() {
@@ -211,6 +245,8 @@ async function loadMeta() {
 
 const dashIcon=(kind)=>{
   const paths={
+    overview:'<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/>',
+    data:'<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 2 3.6 3 8 3s8-1 8-3V5M4 12v7c0 2 3.6 3 8 3s8-1 8-3v-7"/>',
     graph:'<rect x="3" y="3" width="7" height="6" rx="1.4"/><rect x="14" y="15" width="7" height="6" rx="1.4"/><rect x="14" y="3" width="7" height="6" rx="1.4"/><path d="M10 6h4M6.5 9v9H14M17.5 9v6"/>',
     layers:'<path d="M3 7 12 3l9 4-9 4-9-4Zm0 5 9 4 9-4M3 17l9 4 9-4"/>',
     compare:'<path d="M5 5h14M5 19h14M8 5v14m8-14v14M3 10h18M3 14h18"/>',
@@ -347,14 +383,13 @@ function renderHome() {
     <main class="research-shell dashboard-shell">
       <section class="research-hero dash-hero">
         <div class="hero-copy"><div class="eyebrow"><span class="status-dot"></span> CHESSLAB / LOCAL RESEARCH WORKSPACE</div><h1>Build chess AI.<br><em>Prove it.</em></h1>
-          <p>One workspace for designing neural architectures, shaping training, benchmarking opponents, and turning model weaknesses into the next experiment.</p>
+          <p>Design neural architectures, prepare training workflows, evaluate models and turn weaknesses into the next experiment.</p>
           <div class="hero-actions"><button class="primary" onclick="goGraph()">Open Model Studio <span aria-hidden="true">↗</span></button><button class="ghost" onclick="goBenchmarks()">Run a benchmark</button></div>
           <div class="hero-meta"><span><i></i> Local workspace</span><span>Training designed, never started here</span></div>
         </div>
-        <div class="hero-network" aria-label="Research workflow">
-          <div class="hero-network-head"><span>RESEARCH LOOP</span><span class="live-tag">4 STAGES</span></div>
-          <svg viewBox="0 0 320 205" preserveAspectRatio="none" aria-hidden="true"><defs><marker id="home-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#728cad"/></marker></defs><path d="M68 46H250Q274 46 274 73V135Q274 161 250 161H68Q46 161 46 137V76Q46 46 68 46" fill="none" stroke="#415570" stroke-width="1.5" stroke-dasharray="4 6"/><path d="M145 46H178M274 89V118M178 161H145M46 118V89" fill="none" stroke="#728cad" stroke-width="1.7" marker-end="url(#home-arrow)"/></svg>
-          <div class="hero-network-grid"><button onclick="goGraph()"><small>01 / DESIGN</small>${dashIcon("graph")}<strong>Architecture</strong></button><button onclick="goTraining()"><small>02 / LEARN</small>${dashIcon("train")}<strong>Training</strong></button><button onclick="goDiagnostics()"><small>04 / INSPECT</small>${dashIcon("target")}<strong>Diagnostics</strong></button><button onclick="goBenchmarks()"><small>03 / MEASURE</small>${dashIcon("chart")}<strong>Benchmark</strong></button></div><div class="hero-network-caption"><span class="pipeline-dot"></span> Design → learn → measure → refine</div>
+        <div class="hero-art" aria-hidden="true"><svg class="hero-orbit" viewBox="0 0 360 260" fill="none"><circle cx="180" cy="130" r="113" stroke="currentColor" opacity=".23"/><circle cx="180" cy="130" r="92" stroke="currentColor" opacity=".34" stroke-dasharray="3 7"/><circle cx="180" cy="130" r="136" stroke="currentColor" opacity=".13"/><path d="M23 130H337M180 5v250" stroke="currentColor" opacity=".18" stroke-dasharray="3 8"/><path d="M78 80 112 58 145 88 184 53 239 110 282 85M78 193 126 168 153 205 210 179 269 201" stroke="currentColor" opacity=".25" stroke-width="1.4"/>${[[78,80],[112,58],[145,88],[184,53],[239,110],[282,85],[78,193],[126,168],[153,205],[210,179],[269,201]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="3" fill="currentColor" opacity=".63"/>`).join("")}</svg><div class="hero-art-grid">${Array.from({length:64},(_,i)=>`<span class="${(Math.floor(i/8)+i%8)%2?"art-dark":"art-light"} ${i===19||i===36?"art-cell-selected":""}">${i===19?`<img src="${PIECES.N}" alt="">`:i===36?`<img src="${PIECES.k}" alt="">`:""}</span>`).join("")}</div><div class="hero-art-label"><i></i> CHESS × RESEARCH</div></div>
+        <div class="hero-network" aria-label="Research workflow"><div class="hero-network-head"><span>RESEARCH LOOP</span><span>Design · prepare · evaluate · refine</span></div>
+          <div class="hero-network-grid"><button onclick="goGraph()"><small>01</small>${dashIcon("graph")}<span><strong>Design</strong><small>Architecture</small></span></button><button onclick="goTraining()"><small>02</small>${dashIcon("train")}<span><strong>Prepare</strong><small>Training workflow</small></span></button><button onclick="goBenchmarks()"><small>03</small>${dashIcon("chart")}<span><strong>Evaluate</strong><small>Benchmark</small></span></button><button onclick="goDiagnostics()"><small>04</small>${dashIcon("target")}<span><strong>Refine</strong><small>Diagnostics</small></span></button></div>
         </div>
       </section>
       <section class="dash-metric-strip" id="workspace-snapshot" aria-label="Workspace metrics">${dashSnapshot()}</section>
@@ -375,7 +410,7 @@ function renderHome() {
         ${dashTool("openSetup('vs_engine')","play","Play vs computer","Challenge an installed engine.")}
         ${dashTool("openSetup('pass_and_play')","people","Pass and play","Share a local two-player board.")}
       </div></section>
-      <footer class="dash-footer"><span>CHESSLAB · VERSION ${APP_VERSION}</span><span>Research first. Every result is evidence.</span></footer>
+      <footer class="dash-footer"><span>CHESSLAB · VERSION ${APP_VERSION}${RELEASE_CANDIDATE?" - CANDIDATE (NOT RELEASED)":""}</span><span>Research first. Every result is evidence.</span></footer>
     </main>`;
   refreshDashboard();
 }
@@ -1076,9 +1111,10 @@ function renderBoard(g, interactive) {
     const rank = Math.floor(i/8), file = i%8;
     if (file === (flipped?7:0)) inner += `<span class="board-coord rank">${rank+1}</span>`;
     if (rank === (flipped?7:0)) inner += `<span class="board-coord file">${name[0]}</span>`;
-    const label = name + (p ? " "+p : " empty");
+    const names={p:"pawn",n:"knight",b:"bishop",r:"rook",q:"queen",k:"king"};
+    const label = name + (p ? interactive?" "+(p===p.toUpperCase()?"White ":"Black ")+names[p.toLowerCase()]:" "+p : " empty");
     html += interactive
-      ? `<button type="button" class="${cls}" data-sq="${i}" aria-label="${label}" onclick="onSq(${i})">${inner}</button>`
+      ? `<button type="button" class="${cls}" data-sq="${i}" aria-label="${label}" aria-pressed="${state.sel===i}" onclick="onSq(${i})">${inner}</button>`
       : `<div class="${cls}" data-sq="${i}" aria-label="${label}">${inner}</div>`;
   }
   html += `</div>`;
@@ -1194,7 +1230,7 @@ function renderGame() {
       </div>
       <aside class="side game-side">
         <div class="section-heading"><div><div class="eyebrow">GAME RECORD</div><h2>Moves</h2></div><span class="chip">${g.livePly} ${g.livePly===1?"ply":"plies"}</span></div>
-        <div class="moves">${moveHtml || "<span class='note'>No moves yet</span>"}</div>
+        <div class="move-columns" aria-hidden="true"><span>#</span><span>White</span><span>Black</span></div><div class="moves">${moveHtml || "<span class='note'>No moves yet</span>"}</div>
         <div class="think">${escapeHTML(g.thinking || "")}</div>
         <div class="err">${escapeHTML(g.error || "")}</div>
         <div class="row-btns replay-buttons">
@@ -1241,6 +1277,7 @@ function patchPlayView(current,fresh,fragment,before,after) {
     const animating=target.classList.contains("animating"), dragging=target.classList.contains("drag-origin");
     target.className=square.className+(animating?" animating":"")+(dragging?" drag-origin":"");
     target.setAttribute("aria-label",square.getAttribute("aria-label"));
+    target.setAttribute("aria-pressed",square.getAttribute("aria-pressed"));
     patchContent(target,square);
     if (before.flip!==after.flip) board.append(target);
   }
@@ -1349,7 +1386,7 @@ function playerBar(g, color) {
   const name=player?.kind==="engine"?competitorName(player):player?.name||(color==="white"?"White":"Black");
   const clock = g.clocks?.[color] || 0;
   return `<div class="playerbar">
-    <strong>${escapeHTML(name)}</strong>
+    <span class="player-identity"><span class="player-token ${color}" aria-hidden="true">${color==="white"?"♔":"♚"}</span><span class="player-description"><strong>${escapeHTML(name)}</strong><small>${color==="white"?"White":"Black"} · ${player?.kind==="engine"?"Engine":"Human"}</small></span></span>
     <span data-clock="${color}" class="clock ${g.turn===color?"active":""} ${clock<30?"low":""}">${clockFmt(clock)}</span>
   </div>`;
 }
@@ -1734,9 +1771,9 @@ function graphDrawMap(){
   map.setAttribute("viewBox",`0 0 ${w} ${h}`);
   const nodes=[...canvas.querySelectorAll("[data-graph-node]")].map(card=>{
     const r=card.getBoundingClientRect();
-    return `<rect x="${(r.left-base.left)/scale}" y="${(r.top-base.top)/scale}" width="${r.width/scale}" height="${r.height/scale}" rx="7" fill="${card.dataset.graphNode===state.graphSelected?"#ff987e":"#7b9ab9"}"/>`;
+    return `<rect x="${(r.left-base.left)/scale}" y="${(r.top-base.top)/scale}" width="${r.width/scale}" height="${r.height/scale}" rx="7" fill="${card.dataset.graphNode===state.graphSelected?"var(--accent)":"var(--edge-node)"}"/>`;
   });
-  map.innerHTML=`<rect width="${w}" height="${h}" fill="#0c1929"/>${nodes.join("")}<rect x="${vp.scrollLeft/scale}" y="${vp.scrollTop/scale}" width="${Math.min(w,vp.clientWidth/scale)}" height="${Math.min(h,vp.clientHeight/scale)}" fill="#ff987e17" stroke="#ff987e" vector-effect="non-scaling-stroke" stroke-width="1.5"/>`;
+  map.innerHTML=`<rect width="${w}" height="${h}" fill="var(--canvas)"/>${nodes.join("")}<rect x="${vp.scrollLeft/scale}" y="${vp.scrollTop/scale}" width="${Math.min(w,vp.clientWidth/scale)}" height="${Math.min(h,vp.clientHeight/scale)}" fill="var(--accent-soft)" stroke="var(--accent)" vector-effect="non-scaling-stroke" stroke-width="1.5"/>`;
 }
 function bindGraphViewport(vp){
   const map=document.getElementById("graph-minimap");
@@ -1808,7 +1845,7 @@ function graphDrawEdges(){
   const rect=canvas.getBoundingClientRect(),scale=graphScale(canvas);
   svg.setAttribute("viewBox",`0 0 ${rect.width/scale} ${rect.height/scale}`);
   svg.setAttribute("width",rect.width/scale);svg.setAttribute("height",rect.height/scale);
-  let html='<defs><marker id="graph-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#8896bd"/></marker></defs>';
+  let html='<defs><marker id="graph-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="var(--edge)"/></marker></defs>';
   const traceSet=new Set(),visitedUp=new Set(),visitedDown=new Set();
   const byId=new Map(state.graphSpec.nodes.map(n=>[n.id,n]));
   const traceRoot=state.graphConnect||state.graphSelected;
@@ -1821,7 +1858,7 @@ function graphDrawEdges(){
     if(!s||!t)continue;
     const a=s.getBoundingClientRect(),b=t.getBoundingClientRect(),x=(a.left+a.width/2-rect.left)/scale,y=(a.bottom-rect.top)/scale,xx=(b.left+b.width/2-rect.left)/scale,yy=(b.top-rect.top)/scale;
     const curve=Math.max(20,Math.abs(yy-y)*.5),path=`M${x} ${y} C${x} ${y+curve},${xx} ${yy-curve},${xx} ${yy}`,trace=traceSet.has(source+">"+target.id);
-    html+=`<path d="${path}" fill="none" stroke="${trace?"#ff987e":"#789abe"}" stroke-width="${trace?2.0:1.6}" marker-end="url(#graph-arrow)"/>`;
+    html+=`<path d="${path}" fill="none" stroke="${trace?"var(--accent)":"var(--edge)"}" stroke-width="${trace?2.0:1.6}" marker-end="url(#graph-arrow)"/>`;
     if(trace&&animated++<16)html+=`<path class="graph-edge-trace" d="${path}" fill="none" aria-hidden="true"/>`;
   }
   svg.innerHTML=html;graphDrawMap();
@@ -1854,6 +1891,8 @@ function renderGraphField(n,key,field){
 function renderGraph(){
   if(state.view!=="graph")return;
   if(graphResize){graphResize.disconnect();graphResize=null;}
+  const existingLibrary=app.querySelector(".graph-library-disclosure");
+  const libraryOpen=existingLibrary?.open??!window.matchMedia?.("(max-width: 1050px)").matches;
   const viewport=app.querySelector(".graph-viewport");const viewportX=viewport?.scrollLeft||0,viewportY=viewport?.scrollTop||0;
   const spec=state.graphSpec,a=state.graphAnalysis,ops=state.graphOps,n=graphNode(state.graphSelected);
   if(!spec){app.innerHTML=nav()+'<main class="research-shell studio-shell"><h1>Model Studio</h1><p class="quiet">'+escapeHTML(state.graphError||"Loading architecture workspace…")+'</p></main>';return;}
@@ -1869,11 +1908,11 @@ function renderGraph(){
   const issueCount=a?.errors.length||0;
   const valid=a?.valid===true;
   app.innerHTML=nav()+`<main class="graph-shell studio-shell">
-    <div class="graph-header"><div><div class="eyebrow">MODEL STUDIO / OPEN ARCHITECTURE</div><h1>Build your own model<span>.</span></h1><p>Start blank or remix a research-inspired template. Add and connect layers, inspect tensor shapes, and version your design without code.</p></div><div class="graph-header-actions"><button class="ghost" onclick="goStudio()">Configure SONOX network</button><button class="ghost" onclick="goTraining(true)">Training workflow</button><button class="primary" id="graph-save-top" onclick="graphSave()" ${state.graphBusy||state.graphSaving||!a?"disabled":""}>${state.graphSaving?"Saving…":valid?"Save design":"Save draft"}</button></div></div>
+    <div class="graph-header"><div><div class="eyebrow">MODEL STUDIO / OPEN ARCHITECTURE</div><h1>Architecture editor</h1><p>Start blank or remix a research-inspired template. Add and connect layers, inspect tensor shapes, and version your design without code.</p></div><div class="graph-header-actions"><button class="ghost" onclick="goStudio()">Configure SONOX network</button><button class="ghost" onclick="goTraining(true)">Training workflow</button><button class="primary" id="graph-save-top" onclick="graphSave()" ${state.graphBusy||state.graphSaving||!a?"disabled":""}>${state.graphSaving?"Saving…":valid?"Save design":"Save draft"}</button></div></div>
     <div class="graph-templates"><div class="graph-field"><label for="graph-template">STARTING POINT</label><select id="graph-template"><option value="" disabled ${!state.graphTemplate?"selected":""}>Select a starting template (replaces graph)</option>${state.graphTemplates.map(t=>`<option value="${t.id}" ${t.id===state.graphTemplate?"selected":""}>${escapeHTML(t.title)}</option>`).join("")}</select></div><div><strong>${escapeHTML(selectedTemplate?.title||"Custom design")}</strong><p>${escapeHTML(selectedTemplate?.description||"Build a custom network by joining the available layer blocks.")} ${selectedTemplate?.source?`<a href="${selectedTemplate.source}" target="_blank" rel="noopener">Read architecture reference ↗</a>`:""}</p>${selectedTemplate?.technical_basis?`<small class="quiet">Technical background: ${escapeHTML(selectedTemplate.technical_basis)}</small>`:""}</div></div>
     <div class="graph-status"><div><small>VALIDATION</small><strong class="${valid?"graph-valid-text":"graph-warning-text"}" id="graph-valid">${state.graphBusy?"Checking…":valid?"Valid graph":issueCount?issueCount+" issues":"Draft"}</strong></div><div><small>TRAINABLE PARAMETERS</small><strong id="graph-total">${valid?graphNum(a.total_parameters):"—"}</strong></div><div><small>32-BIT WEIGHT MEMORY</small><strong>${valid?a.weights_fp32_mib.toFixed(1)+" MiB":"—"}</strong></div><div><small>LAYERS</small><strong>${spec.nodes.length}</strong></div></div>
     <div class="graph-workspace">
-    <aside class="graph-palette"><h2>Layer library</h2><p>Choose a layer. It branches from the selected node, or starts unconnected.</p><label for="graph-add-kind">Add layer</label><select id="graph-add-kind">${groups.map(g=>`<optgroup label="${escapeHTML(graphGroupLabel[g]||g)}">${Object.entries(ops).filter(([k,o])=>o.group===g).map(([k,o])=>`<option value="${k}">${escapeHTML(o.label)}</option>`).join("")}</optgroup>`).join("")}</select><button class="primary" onclick="graphAdd(document.getElementById('graph-add-kind').value)">+ Add layer</button><div class="graph-library-list">${groups.map(g=>`<details ${g==="Sources"||g==="Core"?"open":""}><summary>${escapeHTML(graphGroupLabel[g]||g)}</summary>${Object.entries(ops).filter(([k,o])=>o.group===g).map(([k,o])=>`<button draggable="true" data-add-kind="${k}" onclick="graphAdd('${k}')">＋ ${escapeHTML(o.label)}</button>`).join("")}</details>`).join("")}</div></aside>
+    <aside class="graph-palette"><h2>Layer library</h2><p>Choose a layer. It branches from the selected node, or starts unconnected.</p><label for="graph-add-kind">Add layer</label><select id="graph-add-kind">${groups.map(g=>`<optgroup label="${escapeHTML(graphGroupLabel[g]||g)}">${Object.entries(ops).filter(([k,o])=>o.group===g).map(([k,o])=>`<option value="${k}">${escapeHTML(o.label)}</option>`).join("")}</optgroup>`).join("")}</select><button class="primary" onclick="graphAdd(document.getElementById('graph-add-kind').value)">+ Add layer</button><details class="graph-library-disclosure" ${libraryOpen?"open":""}><summary>Browse all layer categories</summary><div class="graph-library-list">${groups.map(g=>`<details ${g==="Sources"||g==="Core"?"open":""}><summary>${escapeHTML(graphGroupLabel[g]||g)}</summary>${Object.entries(ops).filter(([k,o])=>o.group===g).map(([k,o])=>`<button draggable="true" data-add-kind="${k}" onclick="graphAdd('${k}')">＋ ${escapeHTML(o.label)}</button>`).join("")}</details>`).join("")}</div></details></aside>
     <section class="graph-center"><div class="graph-panel-head"><div><div class="eyebrow">ARCHITECTURE CANVAS</div><h2>${escapeHTML(spec.name)}</h2></div><div class="graph-layout-controls"><button class="ghost" id="graph-undo" onclick="graphUndo()" aria-keyshortcuts="Control+Z Meta+Z">↶ Undo</button><button class="ghost" id="graph-redo" onclick="graphRedo()" aria-keyshortcuts="Control+Shift+Z Control+Y Meta+Shift+Z">↷ Redo</button><span class="studio-pill">${manual?"Free layout":"Auto layout"}</span><button class="ghost" onclick="graphAutoLayout()" ${!manual?"disabled":""}>Auto arrange</button></div></div>
     <div class="graph-edit-history"><span class="eyebrow">EDIT HISTORY</span><span id="graph-history-message" role="status">${escapeHTML(graphHistoryMessage)}</span><small>Up to 50 edits · saved revisions stay unchanged</small></div>
     <div class="graph-connect-note">${source?`<strong>Connecting from ${escapeHTML(source.label||ops[source.kind]?.label||source.id)}.</strong> Click another layer’s IN port. Single-input connections replace the current input. <button class="ghost" onclick="graphConnectFrom('${source.id}')">Cancel</button>`:"Drag a layer by its Move handle to position it. Click OUT then another layer’s IN to wire them together. Luminous paths trace the selected layer, not running training."}</div>
@@ -2004,16 +2043,16 @@ window.trainingExport=async()=>{
 };
 function nbSource(cell){return Array.isArray(cell.source)?cell.source.join(""):typeof cell.source==="string"?cell.source:"";}
 window.trainingImport=async file=>{
-  if(!file)return;
-  state.trainingError="";
+  if(!file||state.notebookImporting)return;
+  state.trainingError="";state.notebookImporting=true;renderTraining();
   try{
     if(file.size>25*1024*1024)throw new Error("Notebook too large for this local editor (25 MiB limit). Save a copy with outputs cleared first.");
     const nb=JSON.parse(await file.text());
     if(nb.nbformat!==4||!Array.isArray(nb.cells)||nb.cells.length>1000||!nb.metadata||nb.cells.some(c=>!["code","markdown","raw"].includes(c.cell_type)||!(typeof c.source==="string"||Array.isArray(c.source))))throw new Error("Expected a valid Jupyter v4 notebook, at most 1000 cells.");
-    state.notebook=nb;state.notebookName=file.name.replace(/\.ipynb$/i,"");state.notebookIndex=0;
+    state.notebook=nb;state.notebookName=file.name.replace(/\.ipynb$/i,"");state.notebookIndex=0;state.notebookImportEpoch++;
     state.trainingTab="notebook";
   }catch(e){state.trainingError=e.message;}
-  renderTraining();
+  state.notebookImporting=false;renderTraining();
 };
 window.notebookSelect=i=>{state.notebookIndex=i;renderTraining();};
 window.notebookMove=(from,to)=>{
@@ -2042,7 +2081,7 @@ window.notebookEdit=(i,value)=>{
 window.notebookDownload=()=>{if(state.notebook)downloadNotebook(state.notebook,state.notebookName+"-edited");};
 window.notebookWorkflow=async()=>{
   const spec=state.notebook?.metadata?.chesslab_training?.workflow;
-  if(!spec)return;
+  if(!spec||state.notebookImporting)return;
   try{
     const result=await api("/api/training/validate",{method:"POST",body:JSON.stringify(spec)});
     state.trainingSpec=graphCopy(spec);state.trainingSelected=spec.stages[0]?.id||null;state.trainingTab="workflow";state.trainingValidation=result;state.trainingError="";
@@ -2060,8 +2099,8 @@ function trainingField(stage,key,field){
 }
 function renderTrainingNotebook(){
   const nb=state.notebook,index=state.notebookIndex,c=nb?.cells[index];
-  return `<section class="training-import"><div><div class="eyebrow">LOCAL NOTEBOOK EDITOR</div><h2>Open an existing training notebook.</h2><p>Files stay in your browser. Reorder cells visually, add notes, remove cells, or edit their source; metadata and unmodified outputs are preserved. Arbitrary Python is not executed or automatically converted into a reliable training graph.</p></div><label class="training-file">Choose .ipynb<input type="file" accept=".ipynb,application/json" onchange="trainingImport(this.files[0])"></label></section>
-    ${nb?`<div class="training-workspace notebook-workspace"><section class="training-flow"><div class="graph-panel-head"><div><div class="eyebrow">NOTEBOOK CELL FLOW</div><h2>${escapeHTML(state.notebookName)}</h2></div><div class="training-links"><button class="ghost" onclick="notebookAdd()">+ Markdown</button><button class="primary" id="notebook-download" onclick="notebookDownload()">Download edited .ipynb</button></div></div>
+  return `<section class="training-import"><div><div class="eyebrow">LOCAL NOTEBOOK EDITOR</div><h2>Open an existing training notebook.</h2><p>Files stay in your browser. Reorder cells visually, add notes, remove cells, or edit their source; metadata and unmodified outputs are preserved. Arbitrary Python is not executed or automatically converted into a reliable training graph.</p></div><label class="training-file">Choose .ipynb<input type="file" accept=".ipynb,application/json" onchange="trainingImport(this.files[0])" ${state.notebookImporting?"disabled":""}></label></section>
+    ${state.notebookImporting?`<p role="status" class="training-note">Reading the selected notebook. Please wait…</p>`:nb?`<div class="training-workspace notebook-workspace" data-import-epoch="${state.notebookImportEpoch}"><section class="training-flow"><div class="graph-panel-head"><div><div class="eyebrow">NOTEBOOK CELL FLOW</div><h2>${escapeHTML(state.notebookName)}</h2></div><div class="training-links"><button class="ghost" onclick="notebookAdd()">+ Markdown</button><button class="primary" id="notebook-download" onclick="notebookDownload()">Download edited .ipynb</button></div></div>
     ${nb.metadata?.chesslab_training?.workflow?`<div class="training-note"><strong>ChessLab-managed workflow detected.</strong> Extract its editable stage settings to generate a new notebook. Your imported cells and custom code stay available here; the new generation does not silently merge custom changes. <button class="ghost" onclick="notebookWorkflow()">Open workflow</button></div>`:""}
     <div class="notebook-cells">${nb.cells.map((cell,i)=>`<article draggable="true" data-nb-index="${i}" class="training-stage ${i===index?"training-selected":""}"><button class="training-stage-main" onclick="notebookSelect(${i})"><small>CELL ${i+1} · ${escapeHTML(cell.cell_type.toUpperCase())}</small><strong>${escapeHTML(nbSource(cell).split("\n").find(t=>t.trim())?.slice(0,90)||"Empty cell")}</strong><span>${nbSource(cell).split("\n").length} lines ${cell.cell_type==="code"?" · "+(cell.outputs?.length||0)+" outputs preserved":""}</span></button><div class="training-stage-controls"><button title="Move earlier" onclick="notebookMove(${i},${i-1})" ${i===0?"disabled":""}>↑</button><button title="Move later" onclick="notebookMove(${i},${i+1})" ${i===nb.cells.length-1?"disabled":""}>↓</button></div></article>`).join("")||"<p>No cells in this notebook.</p>"}</div></section>
     <aside class="training-inspector"><div class="eyebrow">CELL INSPECTOR</div><h2>${c?"Edit cell "+(index+1):"Select cell"}</h2>${c?`<label class="graph-label" for="nb-source">${escapeHTML(c.cell_type.toUpperCase())} SOURCE</label><textarea id="nb-source" spellcheck="false" onchange="notebookEdit(${index},this.value)">${escapeHTML(nbSource(c))}</textarea><p class="graph-foot">Changing a code cell clears its old output and execution count so stale results are not presented as current. Unmodified cells retain their metadata and outputs.</p><button class="ghost graph-remove" onclick="notebookDelete(${index})">Remove this cell</button>`:""}</aside></div>`:""}
@@ -2074,13 +2113,14 @@ function renderTraining(){
   const selected=s.stages.find(x=>x.id===state.trainingSelected);
   const fields=selected?catalog.stages[selected.kind]?.fields||{}:{};
   const arch=s.architecture,valid=a?.valid===true;
-  app.innerHTML=nav()+`<main class="graph-shell studio-shell training-shell"><div class="graph-header"><div><div class="eyebrow">CHESSLAB / STAGE THREE · TRAINING DESIGN</div><h1>Design the learning journey<span>.</span></h1><p>Compose your training strategy visually, then export a portable Jupyter notebook to run yourself. ChessLab never starts training here.</p></div><span class="studio-badge"><span>●</span> EXPORT ONLY <small>No training running</small></span></div>
+  const settingsOpen=app.querySelector(".training-settings-disclosure")?.open??!window.matchMedia?.("(max-width: 700px)").matches;
+  app.innerHTML=nav()+`<main class="graph-shell studio-shell training-shell"><div class="graph-header"><div><div class="eyebrow">CHESSLAB / STAGE THREE · TRAINING DESIGN</div><h1>Training workflow</h1><p>Compose your training strategy visually, then export a portable Jupyter notebook to run yourself. ChessLab never starts training here.</p></div><span class="studio-badge"><span>●</span> EXPORT ONLY <small>No training running</small></span></div>
   <div class="training-tabs"><button class="${state.trainingTab==="workflow"?"active":""}" onclick="trainingTab('workflow')">Training workflow</button><button class="${state.trainingTab==="notebook"?"active":""}" onclick="trainingTab('notebook')">Import / edit notebook</button></div>
   ${state.trainingTab==="notebook"?renderTrainingNotebook():`
-  ${trainingDatasetPanel(s)}${trainingHubPanel(s)}${trainingArchivePanel(s)}<section class="training-setup"><div class="graph-field"><label>Workflow name</label><input type="text" maxlength="80" value="${escapeHTML(s.name)}" onchange="trainingGlobal('name',this.value)"></div><div class="graph-field"><label>Starting workflow</label><select id="training-preset" onchange="trainingPreset(this.value)"><option value="" selected disabled>Choose a preset</option>${catalog.presets.map(p=>`<option value="${p.id}">${escapeHTML(p.label)}</option>`).join("")}</select></div><div class="graph-field"><label>Architecture</label><select id="training-architecture" onchange="trainingArchitecture(this.value)"><option value="sonox" ${arch.kind==="sonox"?"selected":""}>SONOX network (fixed design)</option>${arch.kind==="graph"?`<option value="embedded" selected>${escapeHTML(arch.graph?.name||"Current graph")}</option>`:""}${catalog.graph_designs.filter(g=>g.status==="validated").map(g=>`<option value="${g.id}">${escapeHTML(g.graph.name)} · rev ${g.revision}</option>`).join("")}</select></div>
+  ${trainingDatasetPanel(s)}${trainingHubPanel(s)}${trainingArchivePanel(s)}<details class="training-settings-disclosure" ${settingsOpen?"open":""}><summary><span>Workflow settings</span><small>${escapeHTML(s.name)} · ${arch.kind==="sonox"?"SONOX network":"Custom graph"}</small></summary><section class="training-setup"><div class="graph-field"><label>Workflow name</label><input type="text" maxlength="80" value="${escapeHTML(s.name)}" onchange="trainingGlobal('name',this.value)"></div><div class="graph-field"><label>Starting workflow</label><select id="training-preset" onchange="trainingPreset(this.value)"><option value="" selected disabled>Choose a preset</option>${catalog.presets.map(p=>`<option value="${p.id}">${escapeHTML(p.label)}</option>`).join("")}</select></div><div class="graph-field"><label>Architecture</label><select id="training-architecture" onchange="trainingArchitecture(this.value)"><option value="sonox" ${arch.kind==="sonox"?"selected":""}>SONOX network (fixed design)</option>${arch.kind==="graph"?`<option value="embedded" selected>${escapeHTML(arch.graph?.name||"Current graph")}</option>`:""}${catalog.graph_designs.filter(g=>g.status==="validated").map(g=>`<option value="${g.id}">${escapeHTML(g.graph.name)} · rev ${g.revision}</option>`).join("")}</select></div>
     ${arch.kind==="sonox"?`<div class="graph-field"><label>Channels (multiple of 16)</label><input type="number" min="16" max="256" step="16" value="${arch.channels}" onchange="trainingArchField('channels',Number(this.value))"></div><div class="graph-field"><label>Residual blocks</label><input type="number" min="0" max="24" value="${arch.blocks}" onchange="trainingArchField('blocks',Number(this.value))"></div>`:`<div class="training-note"><strong>Custom graph selected</strong><p>Training export currently requires one 19 × 8 × 8 input, 4,672 raw policy logits and an optional scalar value head (required for MCTS). Other valid architecture designs stay available in Studio.</p></div>`}
     <div class="graph-field"><label>Device in your notebook</label><select onchange="trainingGlobal('device',this.value)">${["auto","cpu","cuda"].map(v=>`<option value="${v}" ${s.device===v?"selected":""}>${{auto:"Automatic (GPU if available)",cpu:"CPU",cuda:"NVIDIA GPU (CUDA)"}[v]}</option>`).join("")}</select></div><div class="graph-field"><label>Random seed</label><input type="number" min="0" max="2147483647" value="${s.seed}" onchange="trainingGlobal('seed',Number(this.value))"></div><div class="graph-field"><label>Checkpoint path (optional; on your training machine)</label><input type="text" maxlength="300" value="${escapeHTML(s.start_checkpoint)}" onchange="trainingGlobal('start_checkpoint',this.value)"></div><div class="graph-field"><label>Output directory on your training machine</label><input type="text" maxlength="300" value="${escapeHTML(s.output_dir)}" onchange="trainingGlobal('output_dir',this.value)"></div>
-  </section>
+  </section></details>
   <div class="training-workspace"><aside class="training-palette"><div class="eyebrow">STAGE LIBRARY</div><h2>Add learning stages</h2>${Object.entries(catalog.stages).map(([k,t])=>`<button class="training-add" draggable="true" data-training-kind="${k}" onclick="trainingAdd('${k}')"><strong>＋ ${escapeHTML(t.label)}</strong><small>${escapeHTML(t.description)}</small></button>`).join("")}<p class="graph-foot">Arrange stages in the order they should run. Initialization and final checkpoint are included in the export.</p></aside>
     <section class="training-flow"><div class="graph-panel-head"><div><div class="eyebrow">EDITABLE TRAINING FLOW</div><h2>Pipeline</h2></div><span class="studio-pill">${s.stages.length} stages</span></div><div class="training-stage locked"><div class="training-stage-main"><small>START / INITIALIZATION</small><strong>${s.start_checkpoint?"Load trusted local checkpoint":"Initialize random model"}</strong><span>${arch.kind==="sonox"?"SONOX-compatible network":escapeHTML(arch.graph?.name||"Custom graph")}</span></div></div>
     <div class="training-stage-list" id="training-stage-list">${s.stages.map((st,i)=>`<div class="training-arrow" aria-hidden="true">↓</div><article draggable="true" data-training-id="${st.id}" class="training-stage ${st.id===state.trainingSelected?"training-selected":""}"><button class="training-stage-main" onclick="trainingSelect('${st.id}')"><small>STAGE ${String(i+1).padStart(2,"0")}</small><strong>${escapeHTML(catalog.stages[st.kind]?.label||st.kind)}</strong><span>${escapeHTML(catalog.stages[st.kind]?.description||"")}</span>${st.dataset_binding?`<small class="dataset-linked-chip">Prepared dataset linked</small>`:st.hub_source?`<small class="dataset-linked-chip">Public dataset stream linked</small>`:st.archive_source?`<small class="dataset-linked-chip">Direct file stream linked</small>`:""}</button><div class="training-stage-controls"><button title="Move earlier" onclick="trainingMove('${st.id}',${i-1})" ${i===0?"disabled":""}>↑</button><button title="Move later" onclick="trainingMove('${st.id}',${i+1})" ${i===s.stages.length-1?"disabled":""}>↓</button></div></article>`).join("")}</div>
@@ -2191,7 +2231,7 @@ function renderDatasets(){
   if(state.datasetMode==="archive"){renderArchiveDatasets();return;}
   const f=state.datasetFile,s=state.datasetSettings,disabled=state.datasetBusy?"disabled":"";
   const field=(key,label,min,max)=>`<label class="graph-field"><span>${label}</span><input type="number" min="${min}" max="${max}" value="${s[key]}" ${disabled} onchange="datasetField('${key}',this.value)"></label>`;
-  app.innerHTML=nav()+`<main class="research-shell dataset-shell"><div class="graph-header"><div><div class="eyebrow">CHESSLAB / DATA PREPARATION</div><h1>Good data. Better models<span>.</span></h1><p>Inspect recorded chess games, clean a sample, and create reproducible training and validation files. Nothing is trained or uploaded to an external service.</p></div><span class="studio-badge">LOCAL FILES<small>Original stays unchanged</small></span></div>${datasetTabs()}
+  app.innerHTML=nav()+`<main class="research-shell dataset-shell"><div class="graph-header"><div><div class="eyebrow">CHESSLAB / DATA PREPARATION</div><h1>Dataset workspace</h1><p>Inspect recorded chess games, clean a sample, and create reproducible training and validation files. Nothing is trained or uploaded to an external service.</p></div><span class="studio-badge">LOCAL FILES<small>Original stays unchanged</small></span></div>${datasetTabs()}
   <div class="dataset-grid"><section class="dataset-panel dataset-controls"><div class="eyebrow">01 / SOURCE &amp; FILTERS</div><h2>Choose your games</h2><p class="quiet">Use an uncompressed UTF-8 PGN (Portable Game Notation) file. For large collections, only the first 512 KiB and up to 250 games are inspected.</p>
   <label class="dataset-file"><strong>${f?"Change PGN file":"Choose PGN file"}</strong><span class="dataset-file-action" aria-hidden="true">${f?"Browse for another file":"Browse files"}</span><input id="dataset-file" type="file" accept=".pgn" aria-label="${f?"Change PGN file":"Choose PGN file"}" ${disabled} onchange="datasetFileChange(this.files[0])"><small>${f?escapeHTML(f.name)+" · "+datasetBytes(f.size):"No file selected"}</small></label>
   <h3>Game filters</h3><p class="quiet">The rating range applies to both players (Elo). Games without ratings are excluded only when the range is narrowed. Count each White or Black move as one.</p>
@@ -2317,7 +2357,7 @@ function renderHubDatasets(){
   const h=state.hubSettings,s=state.datasetSettings,disabled=state.datasetBusy?"disabled":"";
   const field=(key,label)=>`<label class="graph-field"><span>${label}</span><input value="${escapeHTML(h[key])}" maxlength="${key==="repo"?255:128}" ${disabled} onchange="hubField('${key}',this.value)"></label>`;
   const num=(key,label,min,max)=>`<label class="graph-field"><span>${label}</span><input type="number" min="${min}" max="${max}" value="${s[key]}" ${disabled} onchange="datasetField('${key}',this.value)"></label>`;
-  app.innerHTML=nav()+`<main class="research-shell dataset-shell"><div class="graph-header"><div><div class="eyebrow">CHESSLAB / REMOTE DATA PREPARATION</div><h1>Connect data. Skip the download<span>.</span></h1><p>Preview public chess datasets by link or repository ID. Configure the training notebook to stream data directly without a local archive.</p></div><span class="studio-badge">PUBLIC DATA API<small>No full download</small></span></div>${datasetTabs()}
+  app.innerHTML=nav()+`<main class="research-shell dataset-shell"><div class="graph-header"><div><div class="eyebrow">CHESSLAB / REMOTE DATA PREPARATION</div><h1>Dataset workspace</h1><p>Preview public chess datasets by link or repository ID. Configure the training notebook to stream data directly without a local archive.</p></div><span class="studio-badge">PUBLIC DATA API<small>No full download</small></span></div>${datasetTabs()}
   <div class="dataset-grid"><section class="dataset-panel dataset-controls"><div class="eyebrow">01 / PUBLIC DATA SOURCE</div><h2>Connect a dataset</h2><p class="quiet">The public Lichess rated-games dataset on Hugging Face is selected by default. No sign-in, tokens or private data.</p>
   <div class="hub-source-fields">${field("repo","Dataset link or repository ID")}<div class="dataset-fields">${field("config","Dataset subset")}${field("split","Dataset split")}</div>${field("revision","Dataset version (main or commit ID)")}<p class="quiet">Main is the latest published default. An exact commit ID pins the version. API preview is available for the default version only.</p><details class="hub-mapping" ${state.hubMappingOpen?"open":""} ontoggle="hubMappingToggle(this.open)"><summary>Column mapping · advanced</summary><p class="quiet">The default settings match Lichess. Expand this to map PGN or move and result fields from a different dataset.</p><div class="hub-source-fields"><label class="graph-field"><span>How games are stored</span><select id="hub-layout" ${disabled} onchange="hubField('layout',this.value)"><option value="moves" ${h.layout==="moves"?"selected":""}>Moves and result in separate columns</option><option value="pgn" ${h.layout==="pgn"?"selected":""}>Complete PGN text in one column</option></select></label>
   ${field("pgn_column",h.layout==="moves"?"Moves column":"PGN text column")}${h.layout==="moves"?`${field("result_column","Result column")}<div class="dataset-fields">${field("white_rating_column","White rating column (optional)")}${field("black_rating_column","Black rating column (optional)")}</div>`:""}</div></details></div>
@@ -2412,7 +2452,7 @@ function archiveSpec(){
 function renderArchiveDatasets(){
   const a=state.archiveSettings,s=state.datasetSettings,disabled=state.datasetBusy?"disabled":"";
   const num=(key,label,min,max,local=false)=>`<label class="graph-field"><span>${label}</span><input type="number" min="${min}" max="${max}" value="${local?s[key]:a[key]}" ${disabled} onchange="${local?"datasetField":"archiveField"}('${key}',this.value)"></label>`;
-  app.innerHTML=nav()+`<main class="research-shell dataset-shell"><div class="graph-header"><div><div class="eyebrow">CHESSLAB / DIRECT ARCHIVE STREAMING</div><h1>Big files. Small reads<span>.</span></h1><p>Link a public HTTPS chess-game file, define safe read limits, then stream it from your own training notebook without a complete local download.</p></div><span class="studio-badge">NOTEBOOK STREAM<small>Official Lichess preview</small></span></div>${datasetTabs()}
+  app.innerHTML=nav()+`<main class="research-shell dataset-shell"><div class="graph-header"><div><div class="eyebrow">CHESSLAB / DIRECT ARCHIVE STREAMING</div><h1>Dataset workspace</h1><p>Link a public HTTPS chess-game file, define safe read limits, then stream it from your own training notebook without a complete local download.</p></div><span class="studio-badge">NOTEBOOK STREAM<small>Official Lichess preview</small></span></div>${datasetTabs()}
   <div class="dataset-grid"><section class="dataset-panel dataset-controls"><div class="eyebrow">01 / DIRECT FILE LINK</div><h2>Connect a chess archive</h2><p class="quiet">Paste a direct public HTTPS file URL, not a website page. No private tokens, signed query strings or local network addresses. Official Lichess monthly archives can be previewed here; other file links use your notebook probe.</p><button class="ghost graph-full" onclick="archiveExample()" ${disabled}>Use a public Lichess ZIP example</button>
   <div class="hub-source-fields"><label class="graph-field"><span>Direct PGN or archive URL</span><input id="archive-url" type="url" maxlength="2000" placeholder="https://…/games.pgn.zst" value="${escapeHTML(a.url)}" ${disabled} onchange="archiveField('url',this.value)"></label><label class="graph-field"><span>File format</span><select id="archive-format" ${disabled} onchange="archiveField('format',this.value)">${Object.entries(archiveFormats).map(([k,v])=>`<option value="${k}" ${a.format===k?"selected":""}>${v}</option>`).join("")}</select></label>${a.format==="zip"?`<label class="graph-field"><span>PGN member inside ZIP (optional if exactly one)</span><input id="archive-member" maxlength="400" placeholder="folder/games.pgn" value="${escapeHTML(a.zip_member)}" ${disabled} onchange="archiveField('zip_member',this.value)"></label><p class="dataset-notice">ZIP needs HTTP partial-file (byte-range) support. If the host ignores Range, the notebook stops without reading the complete archive.</p>`:a.format==="zstd"?'<p class="quiet">Zstandard support uses the optional zstandard package in your notebook environment. Lichess monthly game archives use this format.</p>':""}</div>
   <h3>Read limits</h3><div class="dataset-fields">${num("network_mib","Download limit (MiB)",1,512)}${num("expanded_mib","Uncompressed data limit (MiB)",1,1024)}${num("max_games","Notebook game limit",1,100000)}</div><p class="quiet">The notebook stops at these budgets or the supervised stage's position limit. Only complete parsed games before a limit are retained.</p>

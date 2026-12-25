@@ -1,0 +1,3 @@
+Inter by The Inter Project Authors (https://github.com/rsms/inter), SIL OFL 1.1; Newsreader by The Newsreader Project Authors (https://github.com/productiontype/Newsreader), SIL OFL 1.1. Original Google Fonts served WOFF2 files bundled locally without modification. Licenses included.
+Inter: https://fonts.gstatic.com/s/inter/v21/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7.woff2
+Newsreader: https://fonts.gstatic.com/s/newsreader/v26/cY9XfjOCX1hbuyalUrK439vogqCz_goCYw7oRd6JFYYzbA.woff2

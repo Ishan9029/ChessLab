@@ -54,3 +54,7 @@ For implementation rationale, test evidence and limitations see [Development jou
 
 ## Version 3.2
 - Read notes beside any version: changes, rationale, validation, limitations, previous release and actual Git diff summary. No release switching required.
+
+## Unreleased candidate: 5.0
+
+Design candidate only. New Obsidian visual system, grouped responsive navigation, compact research workspaces, licensed vector chess pieces and locally hosted fonts. The latest immutable release remains 4.4; no 5.0 tag, merge or release until owner approval following verified preview.
