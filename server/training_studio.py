@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from server.graph_studio import Graph, analyze, default_params
 
@@ -42,11 +42,43 @@ STAGES={
 }
 
 
+class DatasetBinding(BaseModel):
+    """Metadata for an exact inspected, cleaned local PGN; never a server-side path."""
+    model_config=ConfigDict(extra="forbid",str_strip_whitespace=True)
+    schema_version:Literal[1]=1
+    source_filename:str=Field(min_length=1,max_length=180)
+    source_sample_sha256:str=Field(pattern=r"^[a-f0-9]{64}$")
+    cleaned_sha256:str=Field(pattern=r"^[a-f0-9]{64}$")
+    cleaned_bytes:int=Field(ge=1,le=4*1024*1024,strict=True)
+    sample_only:bool
+    split_seed:int=Field(ge=0,le=2147483647,strict=True)
+    validation_percent:int=Field(ge=0,le=50,strict=True)
+    train_games:int=Field(ge=1,le=250,strict=True)
+    validation_games:int=Field(ge=0,le=250,strict=True)
+    train_positions:int=Field(ge=1,le=200000,strict=True)
+    validation_positions:int=Field(ge=0,le=200000,strict=True)
+
+    @model_validator(mode="after")
+    def consistent(self):
+        if self.train_games+self.validation_games>250:
+            raise ValueError("Linked sample exceeds the supported game limit.")
+        if self.train_positions+self.validation_positions>200000:
+            raise ValueError("Linked sample exceeds the supported notebook position limit.")
+        if self.train_positions<self.train_games or self.validation_positions<self.validation_games:
+            raise ValueError("Linked game and position counts do not agree.")
+        if self.validation_percent:
+            if not self.validation_games or not self.validation_positions:
+                raise ValueError("Choose a split containing validation games before linking.")
+        elif self.validation_games or self.validation_positions:
+            raise ValueError("A zero-percent validation split cannot contain validation games.")
+        return self
+
 class TrainingStage(BaseModel):
     model_config=ConfigDict(extra="forbid",str_strip_whitespace=True)
     id:str=Field(pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,39}$")
     kind:str=Field(max_length=30)
     params:dict[str,int|float|str|bool]=Field(default_factory=dict,max_length=20)
+    dataset_binding:DatasetBinding|None=None
 
 
 class TrainingArchitecture(BaseModel):
@@ -124,15 +156,23 @@ def validate_workflow(workflow):
             if field["type"]=="text" and (not isinstance(v,str) or not v.strip() or len(v)>field["max"]):
                 errors.append(f"{stage.kind}: invalid {field['label']}.")
             if field["type"]=="select" and v not in field["options"]:errors.append(f"{stage.kind}: invalid {field['label']}.")
+        if stage.dataset_binding and stage.kind!="supervised":errors.append("A prepared dataset can only be linked to supervised learning.")
         if stage.kind=="supervised":
             has_sl=trained=True;heldout=type(p.get("validation_percent")) is int and p["validation_percent"]>0
+            binding=stage.dataset_binding
+            if binding:
+                if p.get("validation_percent")!=binding.validation_percent:errors.append("The linked dataset has a different validation percentage. Restore its setting or unlink the dataset.")
+                limit=p.get("max_positions")
+                if type(limit) is not int or limit<binding.train_positions+binding.validation_positions:errors.append("The position limit is below the linked dataset size. Increase the limit or unlink the dataset.")
+                if not isinstance(p.get("pgn_path"),str) or not p["pgn_path"].lower().endswith(".pgn"):errors.append("Choose the downloaded cleaned .pgn file for the linked dataset.")
+                warnings.append("Linked data integrity is verified inside your notebook before training. Its split seed is independent of the model training seed.")
         if stage.kind=="selfplay":
             trained=True
             if not has_value:errors.append("MCTS self-play requires a scalar value head.")
             if type(p["temperature_plies"]) is int and type(p["max_plies"]) is int and p["temperature_plies"]>p["max_plies"]:errors.append("Temperature plies cannot exceed the max-ply cap.")
         if stage.kind=="evaluate" and not heldout:errors.append("Held-out evaluation needs a previous supervised stage with validation games.")
         if stage.kind=="checkpoint" and not trained and not workflow.start_checkpoint:warnings.append("A checkpoint before learning saves randomly initialized weights.")
-        stages.append({"id":stage.id,"kind":stage.kind,"params":p})
+        stages.append({"id":stage.id,"kind":stage.kind,"params":p,**({"dataset_binding":stage.dataset_binding.model_dump(mode="json")} if stage.dataset_binding else {})})
     if not trained:errors.append("Add at least one supervised or self-play learning stage.")
     if not any(x.kind=="checkpoint" for x in workflow.stages):warnings.append("A final checkpoint will be written automatically.")
     if any(s.kind=="selfplay" for s in workflow.stages):warnings.append("Self-play is compute intensive. Start with small experiments; truncated games are excluded.")
@@ -155,16 +195,19 @@ def export_notebook(workflow):
         config["architecture"]["compiled"]=report["compiled"]
         config["architecture"]["bounded_value"]=report["compiled"]["bounded_value"]
     cells=[]
-    cells.append(cell("markdown","# ChessLab training workflow\n\nGenerated from a no-code design. Review settings, install Python dependencies yourself (PyTorch, python-chess, NumPy), supply a decompressed local standard-chess PGN from https://database.lichess.org/ if using supervised learning, then set RUN_TRAINING = True and run cells in order. No training has been executed by ChessLab. Models use the SONOX 19-plane / 4672-move adapter. The reference losses supervise policy and optional scalar value only; auxiliary outputs have no separate loss in this trainer. Graph topology may differ but must satisfy this adapter. Held-out accuracy is not Elo; truncated self-play games are excluded. This is a readable reference trainer, not an optimized distributed training system.", "intro"))
+    cells.append(cell("markdown","# ChessLab training workflow\n\nGenerated from a no-code design. Review settings, install Python dependencies yourself (PyTorch, python-chess, NumPy), supply a decompressed local standard-chess PGN from https://database.lichess.org/ if using supervised learning, or place the exact cleaned PGN linked from Data in your notebook directory, then set RUN_TRAINING = True and run cells in order. No training has been executed by ChessLab. Models use the SONOX 19-plane / 4672-move adapter. The reference losses supervise policy and optional scalar value only; auxiliary outputs have no separate loss in this trainer. Graph topology may differ but must satisfy this adapter. Held-out accuracy is not Elo; truncated self-play games are excluded. This is a readable reference trainer, not an optimized distributed training system.", "intro"))
     cells.append(cell("code","import json\nRUN_TRAINING = False  # Review the workflow, then explicitly set True when ready.\nCONFIG = json.loads("+repr(json.dumps(config,ensure_ascii=False))+")\nprint('Workflow:',CONFIG['name'],'Enabled:',RUN_TRAINING)","config"))
     cells.append(cell("code",(ROOT/"core"/"engine"/"alphazero"/"encoding.py").read_text(encoding="utf-8"),"encoding"))
     cells.append(cell("code",(ROOT/"core"/"engine"/"alphazero"/"model.py").read_text(encoding="utf-8"),"sonox"))
     cells.append(cell("code",(ROOT/"server"/"notebook_runtime.py").read_text(encoding="utf-8"),"runtime"))
+    cells.append(cell("code","if RUN_TRAINING:\n    verify_linked_datasets(CONFIG)\nelse:\n    print('Dataset file preflight disabled with training.')","dataset-preflight"))
     cells.append(cell("code","run = TrainingRun(CONFIG) if RUN_TRAINING else None\nif run is None: print('Training disabled. Set RUN_TRAINING=True in config when ready.')","initialize"))
     for i,s in enumerate(report["stages"]):
         label=STAGES[s["kind"]]["label"]
         cells.append(cell("markdown",f"## Stage {i+1}: {label}\n{STAGES[s['kind']]['description']}",f"stage-{i+1}-note"))
-        cells.append(cell("code",f"if RUN_TRAINING:\n    run.{s['kind']}(CONFIG['stages'][{i}]['params'])\nelse:\n    print('Skipped: {label}')",f"stage-{i+1}"))
+        args=f"CONFIG['stages'][{i}]['params']"
+        if s["kind"]=="supervised":args+=f", CONFIG['stages'][{i}].get('dataset_binding')"
+        cells.append(cell("code",f"if RUN_TRAINING:\n    run.{s['kind']}({args})\nelse:\n    print('Skipped: {label}')",f"stage-{i+1}"))
     cells.append(cell("code","if RUN_TRAINING:\n    run.checkpoint({'label':'final'})\n    print('Run directory:',run.output)\nelse:\n    print('No training executed.')","final"))
     meta=workflow.model_dump(mode="json")
     source_hash={c["id"]:hashlib.sha256("".join(c["source"]).encode()).hexdigest() for c in cells}

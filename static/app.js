@@ -1,4 +1,4 @@
-const APP_VERSION = "4.0";
+const APP_VERSION = "4.1";
 
 const PIECES = {
   P: "/static/pieces/wp.png",
@@ -41,7 +41,7 @@ const state = {
     levelB: 2,
     colors: "a_white",
   },
-  trainingSpec:null,trainingCatalog:null,trainingValidation:null,trainingTab:"workflow",trainingSelected:null,trainingBusy:false,trainingExporting:false,trainingEpoch:0,trainingError:"",trainingMessage:"",notebook:null,notebookIndex:0,notebookName:"",
+  pendingTrainingDataset:null,datasetTransferTarget:"",trainingSpec:null,trainingCatalog:null,trainingValidation:null,trainingTab:"workflow",trainingSelected:null,trainingBusy:false,trainingExporting:false,trainingEpoch:0,trainingError:"",trainingMessage:"",notebook:null,notebookIndex:0,notebookName:"",
   graphViewportZoom:1, graphSpec:null,graphOps:{},graphTemplates:[],graphLibrary:[],graphAnalysis:null,graphSelected:null,graphConnect:null,graphSaved:null,graphParent:null,graphTemplate:"blank",graphBusy:false,graphSaving:false,graphEpoch:0,graphError:"",
   studioDesign:{name:"SONOX Small",channels:128,blocks:10,parent_id:null}, studioTemplates:[], studioDesigns:[], studioAnalysis:null, studioStage:"trunk", studioParent:null, studioSaved:null, studioEpoch:0, studioBusy:false, studioSaving:false, studioError:"",
   game: null,
@@ -1945,7 +1945,7 @@ async function validateTraining(){
     state.trainingValidation=result;state.trainingBusy=false;renderTraining();
   }catch(e){if(epoch===state.trainingEpoch&&state.view==="training"){state.trainingError=e.message;state.trainingBusy=false;renderTraining();}}
 }
-function trainingChanged(){state.trainingValidation=null;validateTraining();}
+function trainingChanged(){state.trainingValidation=null;return validateTraining();}
 window.trainingTab=tab=>{state.trainingTab=tab;state.trainingError="";renderTraining();};
 window.trainingPreset=id=>{
   if(state.trainingExporting)return;const template=state.trainingCatalog.presets.find(x=>x.id===id);if(!template)return;
@@ -2077,19 +2077,19 @@ function renderTraining(){
   app.innerHTML=nav()+`<main class="graph-shell studio-shell training-shell"><div class="graph-header"><div><div class="eyebrow">CHESSLAB / STAGE THREE · TRAINING DESIGN</div><h1>Design the learning journey<span>.</span></h1><p>Compose your training strategy visually, then export a portable Jupyter notebook to run yourself. ChessLab never starts training here.</p></div><span class="studio-badge"><span>●</span> EXPORT ONLY <small>No training running</small></span></div>
   <div class="training-tabs"><button class="${state.trainingTab==="workflow"?"active":""}" onclick="trainingTab('workflow')">Training workflow</button><button class="${state.trainingTab==="notebook"?"active":""}" onclick="trainingTab('notebook')">Import / edit notebook</button></div>
   ${state.trainingTab==="notebook"?renderTrainingNotebook():`
-  <section class="training-setup"><div class="graph-field"><label>Workflow name</label><input type="text" maxlength="80" value="${escapeHTML(s.name)}" onchange="trainingGlobal('name',this.value)"></div><div class="graph-field"><label>Starting workflow</label><select id="training-preset" onchange="trainingPreset(this.value)"><option value="" selected disabled>Choose a preset</option>${catalog.presets.map(p=>`<option value="${p.id}">${escapeHTML(p.label)}</option>`).join("")}</select></div><div class="graph-field"><label>Architecture</label><select id="training-architecture" onchange="trainingArchitecture(this.value)"><option value="sonox" ${arch.kind==="sonox"?"selected":""}>SONOX network (fixed design)</option>${arch.kind==="graph"?`<option value="embedded" selected>${escapeHTML(arch.graph?.name||"Current graph")}</option>`:""}${catalog.graph_designs.filter(g=>g.status==="validated").map(g=>`<option value="${g.id}">${escapeHTML(g.graph.name)} · rev ${g.revision}</option>`).join("")}</select></div>
+  ${trainingDatasetPanel(s)}<section class="training-setup"><div class="graph-field"><label>Workflow name</label><input type="text" maxlength="80" value="${escapeHTML(s.name)}" onchange="trainingGlobal('name',this.value)"></div><div class="graph-field"><label>Starting workflow</label><select id="training-preset" onchange="trainingPreset(this.value)"><option value="" selected disabled>Choose a preset</option>${catalog.presets.map(p=>`<option value="${p.id}">${escapeHTML(p.label)}</option>`).join("")}</select></div><div class="graph-field"><label>Architecture</label><select id="training-architecture" onchange="trainingArchitecture(this.value)"><option value="sonox" ${arch.kind==="sonox"?"selected":""}>SONOX network (fixed design)</option>${arch.kind==="graph"?`<option value="embedded" selected>${escapeHTML(arch.graph?.name||"Current graph")}</option>`:""}${catalog.graph_designs.filter(g=>g.status==="validated").map(g=>`<option value="${g.id}">${escapeHTML(g.graph.name)} · rev ${g.revision}</option>`).join("")}</select></div>
     ${arch.kind==="sonox"?`<div class="graph-field"><label>Channels (multiple of 16)</label><input type="number" min="16" max="256" step="16" value="${arch.channels}" onchange="trainingArchField('channels',Number(this.value))"></div><div class="graph-field"><label>Residual blocks</label><input type="number" min="0" max="24" value="${arch.blocks}" onchange="trainingArchField('blocks',Number(this.value))"></div>`:`<div class="training-note"><strong>Custom graph selected</strong><p>Training export currently requires one 19 × 8 × 8 input, 4,672 raw policy logits and an optional scalar value head (required for MCTS). Other valid architecture designs stay available in Studio.</p></div>`}
     <div class="graph-field"><label>Device in your notebook</label><select onchange="trainingGlobal('device',this.value)">${["auto","cpu","cuda"].map(v=>`<option value="${v}" ${s.device===v?"selected":""}>${{auto:"Automatic (GPU if available)",cpu:"CPU",cuda:"NVIDIA GPU (CUDA)"}[v]}</option>`).join("")}</select></div><div class="graph-field"><label>Random seed</label><input type="number" min="0" max="2147483647" value="${s.seed}" onchange="trainingGlobal('seed',Number(this.value))"></div><div class="graph-field"><label>Checkpoint path (optional; on your training machine)</label><input type="text" maxlength="300" value="${escapeHTML(s.start_checkpoint)}" onchange="trainingGlobal('start_checkpoint',this.value)"></div><div class="graph-field"><label>Output directory on your training machine</label><input type="text" maxlength="300" value="${escapeHTML(s.output_dir)}" onchange="trainingGlobal('output_dir',this.value)"></div>
   </section>
   <div class="training-workspace"><aside class="training-palette"><div class="eyebrow">STAGE LIBRARY</div><h2>Add learning stages</h2>${Object.entries(catalog.stages).map(([k,t])=>`<button class="training-add" draggable="true" data-training-kind="${k}" onclick="trainingAdd('${k}')"><strong>＋ ${escapeHTML(t.label)}</strong><small>${escapeHTML(t.description)}</small></button>`).join("")}<p class="graph-foot">Arrange stages in the order they should run. Initialization and final checkpoint are included in the export.</p></aside>
     <section class="training-flow"><div class="graph-panel-head"><div><div class="eyebrow">EDITABLE TRAINING FLOW</div><h2>Pipeline</h2></div><span class="studio-pill">${s.stages.length} stages</span></div><div class="training-stage locked"><div class="training-stage-main"><small>START / INITIALIZATION</small><strong>${s.start_checkpoint?"Load trusted local checkpoint":"Initialize random model"}</strong><span>${arch.kind==="sonox"?"SONOX-compatible network":escapeHTML(arch.graph?.name||"Custom graph")}</span></div></div>
-    <div class="training-stage-list" id="training-stage-list">${s.stages.map((st,i)=>`<div class="training-arrow" aria-hidden="true">↓</div><article draggable="true" data-training-id="${st.id}" class="training-stage ${st.id===state.trainingSelected?"training-selected":""}"><button class="training-stage-main" onclick="trainingSelect('${st.id}')"><small>STAGE ${String(i+1).padStart(2,"0")}</small><strong>${escapeHTML(catalog.stages[st.kind]?.label||st.kind)}</strong><span>${escapeHTML(catalog.stages[st.kind]?.description||"")}</span></button><div class="training-stage-controls"><button title="Move earlier" onclick="trainingMove('${st.id}',${i-1})" ${i===0?"disabled":""}>↑</button><button title="Move later" onclick="trainingMove('${st.id}',${i+1})" ${i===s.stages.length-1?"disabled":""}>↓</button></div></article>`).join("")}</div>
+    <div class="training-stage-list" id="training-stage-list">${s.stages.map((st,i)=>`<div class="training-arrow" aria-hidden="true">↓</div><article draggable="true" data-training-id="${st.id}" class="training-stage ${st.id===state.trainingSelected?"training-selected":""}"><button class="training-stage-main" onclick="trainingSelect('${st.id}')"><small>STAGE ${String(i+1).padStart(2,"0")}</small><strong>${escapeHTML(catalog.stages[st.kind]?.label||st.kind)}</strong><span>${escapeHTML(catalog.stages[st.kind]?.description||"")}</span>${st.dataset_binding?`<small class="dataset-linked-chip">Prepared dataset linked</small>`:""}</button><div class="training-stage-controls"><button title="Move earlier" onclick="trainingMove('${st.id}',${i-1})" ${i===0?"disabled":""}>↑</button><button title="Move later" onclick="trainingMove('${st.id}',${i+1})" ${i===s.stages.length-1?"disabled":""}>↓</button></div></article>`).join("")}</div>
     <div class="training-arrow">↓</div><div class="training-stage locked"><div class="training-stage-main"><small>END / OUTPUT</small><strong>Save final checkpoint &amp; metrics</strong><span>Notebook output directory</span></div></div>
     <p class="graph-foot">Drag stages to reorder them or use the arrow controls. The sequence is the execution order in the exported notebook.</p></section>
     <aside class="training-inspector"><div class="eyebrow">STAGE INSPECTOR</div><h2>${selected?escapeHTML(catalog.stages[selected.kind]?.label||selected.kind):"Select a stage"}</h2>
-    ${selected?`<p>${escapeHTML(catalog.stages[selected.kind]?.description||"")}</p>${Object.entries(fields).map(([k,f])=>trainingField(selected,k,f)).join("")}<button class="ghost graph-remove" onclick="trainingRemove('${selected.id}')">Remove stage</button>`:"<p>Choose any stage to edit its settings.</p>"}
+    ${selected?`<p>${escapeHTML(catalog.stages[selected.kind]?.description||"")}</p>${trainingBoundDataset(selected)}${Object.entries(fields).map(([k,f])=>trainingField(selected,k,f)).join("")}<button class="ghost graph-remove" onclick="trainingRemove('${selected.id}')">Remove stage</button>`:"<p>Choose any stage to edit its settings.</p>"}
     <div class="training-validation"><div class="eyebrow">NOTEBOOK VALIDATION</div><strong id="training-valid" class="${valid?"graph-valid-text":"graph-warning-text"}">${state.trainingBusy?"Checking…":valid?"Ready to export":"Resolve settings"}</strong>${a?.errors.length?`<ul>${a.errors.map(e=>`<li>${escapeHTML(e)}</li>`).join("")}</ul>`:""}${a?.warnings.length?`<details><summary>Notes &amp; limitations</summary><ul>${a.warnings.map(e=>`<li>${escapeHTML(e)}</li>`).join("")}</ul></details>`:""}</div>
-    <button id="training-export" class="primary graph-full" onclick="trainingExport()" ${state.trainingBusy||state.trainingExporting||!valid?"disabled":""}>${state.trainingExporting?"Generating…":"Download training .ipynb"}</button><p class="graph-foot">Portable reference implementation, disabled by default. Set RUN_TRAINING=True deliberately in Jupyter after reviewing settings. No datasets or checkpoints uploaded here.</p></aside></div>`}
+    <button id="training-export" class="primary graph-full" onclick="trainingExport()" ${state.trainingBusy||state.trainingExporting||!valid?"disabled":""}>${state.trainingExporting?"Generating…":"Download training .ipynb"}</button><p class="graph-foot">Portable reference implementation, disabled by default. Set RUN_TRAINING=True deliberately in Jupyter after reviewing settings. Training Studio stores no dataset or checkpoint files.</p></aside></div>`}
   <p class="err" role="status">${escapeHTML(state.trainingError)}</p><p class="graph-saved" role="status">${escapeHTML(state.trainingMessage||"")}</p></main>`;
   document.querySelectorAll("[data-training-kind]").forEach(el=>el.ondragstart=e=>e.dataTransfer.setData("text/plain","kind:"+el.dataset.trainingKind));
   document.querySelectorAll("[data-training-id]").forEach(el=>{
@@ -2181,7 +2181,7 @@ function datasetResults(){
   <article><h3>Training and validation</h3><div class="dataset-split-bar" aria-label="Training ${train.games} games; validation ${valid.games} games"><i style="width:${trainWidth}%"></i><i style="width:${eligible?100-trainWidth:0}%"></i></div><dl><div><dt>Training</dt><dd>${train.games} game${train.games===1?"":"s"} · ${train.positions} position${train.positions===1?"":"s"}</dd></div><div><dt>Validation</dt><dd>${valid.games} game${valid.games===1?"":"s"} · ${valid.positions} position${valid.positions===1?"":"s"}</dd></div></dl><p class="quiet">Entire games stay together. Exact duplicate move sequences cannot cross the split. Identical positions from different games can still overlap.</p></article></div>
   ${warning?`<p role="status" class="dataset-notice">${warning}</p>`:""}
   <section class="dataset-exclusions"><h3>Why games were excluded</h3>${Object.keys(d.exclusions).length?Object.entries(d.exclusions).map(([key,count])=>`<div><span>${escapeHTML(datasetReasons[key]||key)}</span><b>${count}</b></div>`).join(""):'<p class="quiet">No exclusions in this inspected sample.</p>'}</section>
-  ${eligible?`<section class="dataset-export"><div><div class="eyebrow">READY TO EXPORT</div><h3>Prepare your training files</h3><p class="quiet">Downloads include only the retained legal mainline, result and available player ratings. Names, comments and alternative moves are removed. Your original file stays unchanged.</p></div><div class="dataset-buttons"><button class="primary" id="dataset-clean" onclick="datasetExport('clean')">Download cleaned PGN</button><button class="ghost" onclick="datasetExport('train')" ${train.games?"":"disabled"}>Training PGN</button><button class="ghost" onclick="datasetExport('validation')" ${valid.games?"":"disabled"}>Validation PGN</button><button class="ghost" onclick="datasetExport('manifest')">Inspection report (.json)</button></div><p class="quiet">For the supervised stage in Training, use <code>chesslab-cleaned.pgn</code> in your notebook directory, seed <b>${d.settings.seed}</b>, validation <b>${d.settings.validation_percent}%</b> and a position limit at least ${Math.max(10,positions).toLocaleString()} to reproduce this split. Training stays disabled in ChessLab.</p><button class="ghost" onclick="goTraining()">Open training workflow →</button></section>`:""}
+  ${eligible?`<section class="dataset-export"><div><div class="eyebrow">READY TO EXPORT</div><h3>Prepare your training files</h3><p class="quiet">Downloads include only the retained legal mainline, result and available player ratings. Names, comments and alternative moves are removed. Your original file stays unchanged.</p></div><div class="dataset-buttons"><button class="primary" id="dataset-clean" onclick="datasetExport('clean')">Download cleaned PGN</button><button class="ghost" onclick="datasetExport('train')" ${train.games?"":"disabled"}>Training PGN</button><button class="ghost" onclick="datasetExport('validation')" ${valid.games?"":"disabled"}>Validation PGN</button><button class="ghost" onclick="datasetExport('manifest')">Inspection report (.json)</button></div><p class="quiet">For the supervised stage in Training, use <code>chesslab-cleaned.pgn</code> in your notebook directory, seed <b>${d.settings.seed}</b>, validation <b>${d.settings.validation_percent}%</b> and a position limit at least ${Math.max(10,positions).toLocaleString()} to reproduce this split. Training stays disabled in ChessLab.</p><button class="ghost" id="dataset-link" onclick="datasetPrepareTraining()" ${datasetLinkReady(d)?"":"disabled"}>Download &amp; link to training →</button>${datasetLinkReady(d)?"":`<p class="quiet">A usable training split, a nonempty requested validation split and at most 200,000 positions are needed to link this dataset.</p>`}</section>`:""}
   <details class="dataset-provenance"><summary>Technical details &amp; fingerprints</summary><p>Parser: ${escapeHTML(d.parser)}. Outcome labels come from the PGN; this does not verify who actually won games ended by resignation or agreement.</p><p>SHA-256 of inspected bytes:</p><code>${escapeHTML(d.source.sample_sha256)}</code><p>SHA-256 of cleaned export:</p><code>${escapeHTML(d.clean_sha256)}</code></details></section>`;
 }
 function renderDatasets(){
@@ -2198,3 +2198,82 @@ function renderDatasets(){
   ${state.datasetError?`<p class="dataset-notice" role="alert">${escapeHTML(state.datasetError)}</p>`:""}<p class="graph-foot">Local sample is held in memory only. No model training or changes to the source file.</p></section>
   <div id="dataset-output" aria-label="Inspection results">${datasetResults()}</div></div></main>`;
 }
+
+function datasetLinkReady(d){
+  return !!(d?.eligible&&d.split.train.games&&(!d.settings.validation_percent||d.split.validation.games)&&
+    d.split.train.positions+d.split.validation.positions<=200000&&d.settings.seed<=2147483647);
+}
+function datasetBindingFromResult(d){
+  return {schema_version:1,source_filename:d.source.filename,source_sample_sha256:d.source.sample_sha256,
+    cleaned_sha256:d.clean_sha256,cleaned_bytes:new TextEncoder().encode(d.exports.clean).length,
+    sample_only:!!(d.source.prefix_only||d.source.game_limit_reached),split_seed:d.settings.seed,
+    validation_percent:d.settings.validation_percent,train_games:d.split.train.games,validation_games:d.split.validation.games,
+    train_positions:d.split.train.positions,validation_positions:d.split.validation.positions};
+}
+window.datasetPrepareTraining=async()=>{
+  const d=state.datasetResult;if(!datasetLinkReady(d))return;
+  state.pendingTrainingDataset=datasetBindingFromResult(d);
+  const stages=state.trainingSpec?.stages||[];
+  state.datasetTransferTarget=stages.find(st=>st.kind==="supervised")?.id||"";
+  datasetExport("clean");
+  await goTraining();
+  focusTrainingDataset("training-dataset-review");
+};
+function trainingDatasetPanel(spec){
+  const b=state.pendingTrainingDataset;if(!b)return "";
+  const supervised=spec.stages.map((st,i)=>({st,i})).filter(({st})=>st.kind==="supervised");
+  const target=supervised.find(({st})=>st.id===state.datasetTransferTarget)?.st.id||
+    (state.datasetTransferTarget==="new"?"new":supervised[0]?.st.id||"new");
+  state.datasetTransferTarget=target;
+  const positions=b.train_positions+b.validation_positions;
+  const disabled=target==="new"&&spec.stages.length>=20||state.trainingBusy||state.trainingExporting;
+  return `<section class="training-dataset-transfer" id="training-dataset-review" tabindex="-1"><div class="section-heading"><div><div class="eyebrow">DATA → TRAINING / REVIEW CONNECTION</div><h2>Link your prepared games</h2><p class="quiet">The cleaned PGN was requested for download. Review which stage uses it; nothing has changed in the workflow yet.</p></div><button class="ghost" onclick="trainingDatasetCancel()">Dismiss</button></div>
+  <div class="training-dataset-summary"><div><small>Source ${b.sample_only?"(sample only)":"file"}</small><strong>${escapeHTML(b.source_filename)}</strong></div><div><small>Training / validation</small><strong>${b.train_games} / ${b.validation_games} games</strong></div><div><small>Position count</small><strong>${positions.toLocaleString()}</strong></div><div><small>Data split seed</small><strong>${b.split_seed}</strong></div></div>
+  <div class="training-dataset-target"><label class="graph-field"><span>Choose supervised learning stage</span><select id="training-dataset-target" onchange="trainingDatasetTarget(this.value)" ${state.trainingBusy||state.trainingExporting?"disabled":""}>${supervised.map(({st,i})=>`<option value="${escapeHTML(st.id)}" ${target===st.id?"selected":""}>Stage ${i+1}: supervised learning${st.dataset_binding?" (replaces linked dataset)":""}</option>`).join("")}<option value="new" ${target==="new"?"selected":""} ${spec.stages.length>=20?"disabled":""}>Add supervised learning before current stages</option></select></label>
+  <div class="training-dataset-change"><strong>Settings that will change</strong><p>PGN path: <code>chesslab-cleaned.pgn</code> · Position limit: ${Math.max(10,positions).toLocaleString()} · Validation: ${b.validation_percent}%.</p><p>Other stages, architecture, optimizer and model seed remain unchanged. The notebook verifies the downloaded file before training.</p></div></div>
+  <button id="training-dataset-apply" class="primary" ${disabled?"disabled":""} onclick="trainingDatasetApply()">${target==="new"?"Add and link supervised stage":"Link to selected stage"}</button>
+  ${target==="new"&&spec.stages.length>=20?'<p class="dataset-notice">Remove an unused stage before adding another.</p>':""}</section>`;
+}
+window.trainingDatasetTarget=id=>{state.datasetTransferTarget=id;renderTraining();};
+window.trainingDatasetCancel=()=>{state.pendingTrainingDataset=null;state.datasetTransferTarget="";renderTraining();};
+window.trainingDatasetApply=async()=>{
+  const b=state.pendingTrainingDataset,s=state.trainingSpec;
+  if(!b||!s||state.trainingBusy||state.trainingExporting)return;
+  let stage=s.stages.find(st=>st.kind==="supervised"&&st.id===state.datasetTransferTarget);
+  if(!stage){
+    if(state.datasetTransferTarget!=="new"||s.stages.length>=20)return;
+    const params=Object.fromEntries(Object.entries(state.trainingCatalog.stages.supervised.fields).map(([k,f])=>[k,f.default]));
+    stage={id:"stage"+Date.now().toString(36)+"_"+(++trainingCounter),kind:"supervised",params};
+    s.stages.unshift(stage);
+  }
+  stage.dataset_binding=graphCopy(b);
+  stage.params={...stage.params,pgn_path:"chesslab-cleaned.pgn",max_positions:Math.max(10,b.train_positions+b.validation_positions),validation_percent:b.validation_percent};
+  state.pendingTrainingDataset=null;state.datasetTransferTarget="";
+  state.trainingSelected=stage.id;state.trainingMessage="Prepared dataset linked. Put the exact cleaned PGN next to your notebook (or edit the local path). No training has started.";
+  await trainingChanged();
+  if(state.trainingSelected===stage.id)focusTrainingDataset("training-dataset-bound");
+};
+function focusTrainingDataset(id){
+  if(state.view!=="training"||state.trainingTab!=="workflow")return;
+  const item=document.getElementById(id);if(item){item.focus({preventScroll:true});item.scrollIntoView({block:"start"});}
+}
+function trainingBoundDataset(stage){
+  const b=stage.dataset_binding;
+  if(!b)return stage.kind==="supervised"?'<div class="training-dataset-bound"><strong>Prepare recorded games first</strong><p>Use Data to clean and identify a reproducible set of games, or enter your local PGN path below.</p><button class="ghost" onclick="goDatasets()">Open Data workspace</button></div>':"";
+  return `<div class="training-dataset-bound" id="training-dataset-bound" tabindex="-1"><div class="eyebrow">PREPARED DATASET LINKED</div><strong>${escapeHTML(b.source_filename)}</strong><p>${b.train_games} training game${b.train_games===1?"":"s"} · ${b.validation_games} validation game${b.validation_games===1?"":"s"} · ${(b.train_positions+b.validation_positions).toLocaleString()} positions.</p><p>Split seed: ${b.split_seed}. This is separate from the model seed. The exact downloaded PGN is checked inside the notebook before training.</p><details><summary>File fingerprint &amp; provenance</summary><code>${escapeHTML(b.cleaned_sha256)}</code><p>${b.sample_only?"Bounded source sample":"Inspected source file"} · ${datasetBytes(b.cleaned_bytes)} cleaned file.</p></details>
+  <div class="training-dataset-actions"><button class="ghost" onclick="trainingDatasetRestore('${stage.id}')">Restore linked split settings</button><button class="ghost" onclick="trainingDatasetUnlink('${stage.id}')">Unlink dataset</button></div><p class="quiet">You can change the local PGN path. Changing the split requires unlinking or preparing a new dataset.</p></div>`;
+}
+window.trainingDatasetRestore=id=>{
+  const stage=state.trainingSpec?.stages.find(st=>st.id===id),b=stage?.dataset_binding;
+  if(!b||state.trainingExporting)return;
+  stage.params.validation_percent=b.validation_percent;
+  stage.params.max_positions=Math.max(10,b.train_positions+b.validation_positions);
+  trainingChanged();
+};
+window.trainingDatasetUnlink=id=>{
+  const stage=state.trainingSpec?.stages.find(st=>st.id===id);
+  if(!stage?.dataset_binding||state.trainingExporting)return;
+  delete stage.dataset_binding;
+  state.trainingMessage="Dataset unlinked. Current learning settings are retained; the file fingerprint is no longer required.";
+  trainingChanged();
+};

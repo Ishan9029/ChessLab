@@ -5,6 +5,8 @@ import copy
 from collections import deque
 from datetime import datetime, timezone
 import json
+import hashlib
+import io
 from pathlib import Path
 import random
 from uuid import uuid4
@@ -113,26 +115,61 @@ def result_value(result,turn):
     return 0.0 if result=="1/2-1/2" else (1.0 if (result=="1-0")==bool(turn) else -1.0)
 
 
-def pgn_samples(filename,limit,validation_percent,seed):
-    """Stream the specified uncompressed standard chess PGN; split by whole game."""
+def _linked_pgn_bytes(filename,binding):
+    """Read the exact prepared dataset once; prevent silent substitution or oversize files."""
+    expected=binding["cleaned_bytes"]
+    if type(expected) is not int or not 1<=expected<=4*1024*1024:
+        raise ValueError("Invalid linked dataset size.")
+    try:
+        with open(filename,"rb") as f:
+            raw=f.read(expected+1)
+    except OSError as exc:
+        raise ValueError(f"Linked dataset file is missing or unreadable: {filename}. Download the cleaned PGN and place it at the configured path.") from exc
+    if len(raw)!=expected or hashlib.sha256(raw).hexdigest()!=binding["cleaned_sha256"]:
+        raise ValueError("Linked dataset fingerprint does not match. Use the exact downloaded cleaned PGN or explicitly unlink it in ChessLab.")
+    return raw
+
+
+def verify_linked_datasets(config):
+    """Check every linked input before model initialization when the notebook is enabled."""
+    for stage in config["stages"]:
+        binding=stage.get("dataset_binding")
+        if binding:
+            _linked_pgn_bytes(stage["params"]["pgn_path"],binding)
+            print("Verified prepared dataset for",stage["id"],binding["cleaned_sha256"][:12])
+
+
+def _pgn_samples_stream(f,limit,validation_percent,seed):
     train=[];valid=[];rng=random.Random(seed)
-    with open(filename,encoding="utf-8",errors="replace") as f:
-        while len(train)+len(valid)<limit:
-            game=chess.pgn.read_game(f)
-            if game is None:break
-            result=game.headers.get("Result")
-            if game.errors or result not in ("1-0","0-1","1/2-1/2") or type(game.board()) is not chess.Board:continue
-            board=game.board()
-            target=valid if rng.random()<validation_percent/100 else train
-            for move in game.mainline_moves():
-                idx=move_to_index(move,board)
-                if idx is not None:target.append((encode_board(board),idx,result_value(result,board.turn)))
-                board.push(move)
-                if len(train)+len(valid)>=limit:break
+    while len(train)+len(valid)<limit:
+        game=chess.pgn.read_game(f)
+        if game is None:break
+        result=game.headers.get("Result")
+        if game.errors or result not in ("1-0","0-1","1/2-1/2") or type(game.board()) is not chess.Board:continue
+        board=game.board()
+        target=valid if rng.random()<validation_percent/100 else train
+        for move in game.mainline_moves():
+            idx=move_to_index(move,board)
+            if idx is not None:target.append((encode_board(board),idx,result_value(result,board.turn)))
+            board.push(move)
+            if len(train)+len(valid)>=limit:break
     if not train:raise ValueError("No eligible training positions; check the local PGN path and game results.")
     if validation_percent and not valid:raise ValueError("No validation games selected. Increase position limit or dataset size.")
     return train,valid
 
+
+def pgn_samples(filename,limit,validation_percent,seed,binding=None):
+    """Stream standard PGN, or exactly verify a bounded prepared dataset and its recorded split."""
+    if binding is None:
+        with open(filename,encoding="utf-8",errors="replace") as f:
+            return _pgn_samples_stream(f,limit,validation_percent,seed)
+    if validation_percent!=binding["validation_percent"] or limit<binding["train_positions"]+binding["validation_positions"]:
+        raise ValueError("Notebook settings differ from the prepared dataset split.")
+    raw=_linked_pgn_bytes(filename,binding)
+    train,valid=_pgn_samples_stream(io.StringIO(raw.decode("utf-8")),limit,validation_percent,binding["split_seed"])
+    if (len(train),len(valid))!=(binding["train_positions"],binding["validation_positions"]):
+        raise ValueError("Encoded positions differ from the prepared dataset counts. Reinspect the dataset and its training adapter.")
+    return train,valid
 
 def choose_optimizer(model,p):
     if p["optimizer"]=="sgd":return torch.optim.SGD(model.parameters(),lr=p["learning_rate"],momentum=0.9,weight_decay=p["weight_decay"])
@@ -245,8 +282,8 @@ class TrainingRun:
         self.validation=[];self.optimizer=None;self.metrics=[]
         self.output=Path(config["output_dir"])/(datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")+"-"+uuid4().hex[:8]);self.output.mkdir(parents=True,exist_ok=False)
         (self.output/"workflow.json").write_text(json.dumps(config,indent=2),encoding="utf-8")
-    def supervised(self,p):
-        train,self.validation=pgn_samples(p["pgn_path"],p["max_positions"],p["validation_percent"],self.config["seed"])
+    def supervised(self,p,binding=None):
+        train,self.validation=pgn_samples(p["pgn_path"],p["max_positions"],p["validation_percent"],self.config["seed"],binding)
         self.optimizer=choose_optimizer(self.model,p)
         for epoch in range(p["epochs"]):
             loss=train_epoch(self.model,train,self.optimizer,p["batch_size"],self.device,self.config)

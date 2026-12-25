@@ -797,6 +797,67 @@ def run():
                 assert manifest["eligible"]==6 and "exports" not in manifest
                 assert hashlib.sha256((ds_downloads/"chesslab-cleaned.pgn").read_bytes()).hexdigest()==manifest["clean_sha256"]
                 assert pgn_fixture.read_text(encoding="utf-8")==original
+                # Explicit data-to-training handoff: actual download, review before changing the draft.
+                linked_downloads=Path(temp)/"linked-downloads";linked_downloads.mkdir()
+                call("Browser.setDownloadBehavior",{"behavior":"allow","downloadPath":str(linked_downloads)})
+                js("document.getElementById('dataset-link').click()")
+                wait_for(lambda:js("document.querySelector('.training-dataset-transfer')&&!document.querySelector('#training-dataset-apply').disabled"))
+                assert js("document.querySelectorAll('.dataset-linked-chip').length")==0
+                assert js("document.querySelectorAll('[data-training-id]').length")==5
+                wait_for(lambda:(linked_downloads/"chesslab-cleaned.pgn").is_file(),timeout=20)
+                assert hashlib.sha256((linked_downloads/"chesslab-cleaned.pgn").read_bytes()).hexdigest()==manifest["clean_sha256"]
+                assert js("document.activeElement.id")== "training-dataset-review"
+                qa_view("training-dataset-review",".training-dataset-transfer","Training")
+                js("document.querySelector('#training-dataset-apply').click()")
+                wait_for(lambda:js("document.getElementById('training-valid')?.textContent==='Ready to export'"))
+                assert js("document.querySelectorAll('[data-training-id]').length")==5
+                assert js("document.querySelector('#training-dataset-bound')?.textContent.includes('dataset-fixture.pgn')")
+                assert js("document.querySelector('#train-pgn_path').value")=="chesslab-cleaned.pgn"
+                assert js("document.querySelector('#train-validation_percent').value")=="20"
+                assert js("document.querySelector('#train-max_positions').value")=="12"
+                assert js("document.activeElement.id")== "training-dataset-bound"
+                js("document.getElementById('training-dataset-bound').scrollIntoView({block:'start'})");shot("preview-training-bound.png")
+                qa_view("training-dataset-linked",".training-shell","Training")
+                js("document.querySelector('#train-validation_percent').value='30';document.querySelector('#train-validation_percent').dispatchEvent(new Event('change'))")
+                wait_for(lambda:js("document.getElementById('training-valid')?.textContent==='Resolve settings'"))
+                assert js("document.querySelector('#training-export').disabled")
+                js("document.querySelector('#training-dataset-bound button').click()")
+                wait_for(lambda:js("document.getElementById('training-valid')?.textContent==='Ready to export'"))
+                js("document.querySelector('#training-export').click()")
+                linked_notebook=wait_for(lambda:next(iter(linked_downloads.glob("*.ipynb")),None),timeout=30)
+                linked_book=json.loads(linked_notebook.read_text(encoding="utf-8"))
+                bound_workflow=linked_book["metadata"]["chesslab_training"]["workflow"]
+                bound_stage=next(st for st in bound_workflow["stages"] if st["kind"]=="supervised")
+                assert bound_stage["dataset_binding"]["cleaned_sha256"]==manifest["clean_sha256"]
+                assert bound_stage["dataset_binding"]["split_seed"]==manifest["settings"]["seed"]
+                assert len(bound_workflow["stages"])==len(spec["stages"])
+                assert bound_workflow["architecture"]==spec["architecture"] and bound_workflow["seed"]==spec["seed"]
+                assert "RUN_TRAINING = False" in "".join(linked_book["cells"][1]["source"])
+                js("document.querySelector('.training-tabs button:nth-child(2)').click()")
+                import_file(linked_notebook)
+                wait_for(lambda:js("document.querySelectorAll('[data-nb-index]').length>10"))
+                js("document.querySelector('button[onclick=\"notebookWorkflow()\"]').click()")
+                wait_for(lambda:js("document.querySelectorAll('.dataset-linked-chip').length===1"))
+                js("document.querySelector('.dataset-linked-chip').closest('button').click()")
+                wait_for(lambda:js("!!document.querySelector('#training-dataset-bound')"))
+                js("document.querySelector('#training-dataset-bound button:nth-of-type(2)').click()")
+                wait_for(lambda:js("!document.querySelector('.dataset-linked-chip')"))
+                # Cancelled handoff is non-mutating, and a self-play-only flow can add a stage explicitly.
+                js("document.querySelector('#training-preset').value='zero';document.querySelector('#training-preset').dispatchEvent(new Event('change'))")
+                wait_for(lambda:js("document.querySelectorAll('[data-training-id]').length===2"))
+                js("goDatasets()");js("document.getElementById('dataset-link').click()")
+                wait_for(lambda:js("document.querySelector('.training-dataset-transfer')&&!document.querySelector('#training-dataset-apply').disabled"))
+                assert js("document.querySelector('#training-dataset-target').value")=="new"
+                js("trainingDatasetCancel()")
+                assert js("document.querySelectorAll('[data-training-id]').length")==2
+                js("goDatasets()");js("document.getElementById('dataset-link').click()")
+                wait_for(lambda:js("document.querySelector('.training-dataset-transfer')&&!document.querySelector('#training-dataset-apply').disabled"))
+                js("document.querySelector('#training-dataset-apply').click()")
+                wait_for(lambda:js("document.getElementById('training-valid')?.textContent==='Ready to export'"))
+                assert js("document.querySelectorAll('[data-training-id]').length")==3
+                assert js("document.querySelector('[data-training-id] .dataset-linked-chip')!==null")
+                js("goDatasets()")
+                print("Dataset link smoke: actual download, review/accept/cancel, existing/new stage, exact notebook metadata, mismatch/restore, reimport/unlink; training disabled.")
                 js("datasetField('min_rating',2500)")
                 assert js("!document.querySelector('#dataset-clean')")
                 js("document.querySelector('#dataset-inspect').click()")
