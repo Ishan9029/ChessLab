@@ -70,3 +70,12 @@ def test_graph_revision_drafts_and_api(monkeypatch,tmp_path):
     assert c.get("/api/graph/designs/"+old["id"]).json()==old
     assert len(c.get("/api/graph/designs").json()["designs"])==2
     assert c.post("/api/graph/designs",json={**graph,"parent_id":"00000000-0000-0000-0000-000000000000"}).status_code==404
+
+def test_layout_persists_but_does_not_change_architecture_hash(tmp_path):
+    graph=Graph(name="Layout",nodes=[n("x","input",shape=[3]),n("o","output",["x"])])
+    initial=analyze(graph)
+    moved=Graph(**{**graph.model_dump(mode="json"),"layout":{"x":{"x":250,"y":75},"o":{"x":25,"y":300}}})
+    result=analyze(moved)
+    assert result["sha256"]==initial["sha256"]
+    record=GraphStore(tmp_path).save(moved)
+    assert GraphStore(tmp_path).get(record["id"])["graph"]["layout"]=={"x":{"x":250,"y":75},"o":{"x":25,"y":300}}

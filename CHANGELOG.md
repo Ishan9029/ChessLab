@@ -12,7 +12,8 @@ Versions identify **usable, locally verified milestones**. Minor releases (1.1 â
 | 1.5 | v1.5 (bf49a9f) | Stable clickable squares, mouse/touch drag, responsive viewport testing |
 | 2.0 | v2.0 (7791f98) | Model-building stage: visually design, validate and version supported SONOX architectures; training deferred |
 | 2.1 | v2.1 (cb822d1) | Version Lab: automatically launch and switch pinned local releases with independent test data |
-| 2.2 | v2.2 | Open architecture Studio: general editable graph, operator library, validation and research-inspired templates |
+| 2.2 | v2.2 (afb420b) | Open architecture Studio: general editable graph, operator library, validation and research-inspired templates |
+| 2.3 | v2.3 | Free canvas: reposition blocks and preserve graph layout |
 
 For implementation rationale, test evidence and limitations see [Development journal](docs/DEVELOPMENT_JOURNAL.md). For components, data flow and how to contribute safely see [Architecture and contributor guide](docs/ARCHITECTURE.md).
 
@@ -26,3 +27,6 @@ For implementation rationale, test evidence and limitations see [Development jou
 
 ## Version 2.2
 - General visual graph editor replaces the fixed SONOX form as the default Studio. Add/connect/configure layers, edit multiple heads and revise saved graph designs. Exact SONOX editor remains available. No training or code execution.
+
+## Version 2.3
+- Drag graph blocks by their Move handles on mouse/touch; use arrow keys, reset auto arrange and save individual positions without altering architecture fingerprint.

@@ -334,12 +334,30 @@ def run():
                 port(merge,"Connect from");port(dense,"Connect to")
                 wait_for(lambda:js("document.getElementById('graph-valid').textContent==='Valid graph'"))
                 assert js("document.querySelectorAll('#graph-edges path').length")>=7
+
+                # Move a real block using a mouse gesture; this must not change the graph fingerprint.
+                js("document.querySelector('.graph-canvas').scrollIntoView({block:'start'})")
+                point=js("(()=>{const r=document.querySelector('[data-graph-node='+JSON.stringify("+json.dumps(conv)+")+'] .graph-move-handle').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()")
+                call("Input.dispatchMouseEvent",{"type":"mousePressed","button":"left","buttons":1,**point})
+                call("Input.dispatchMouseEvent",{"type":"mouseMoved","button":"left","buttons":1,"x":point["x"]+100,"y":point["y"]+30})
+                call("Input.dispatchMouseEvent",{"type":"mouseReleased","button":"left","buttons":0,"x":point["x"]+100,"y":point["y"]+30})
+                wait_for(lambda:js("!!document.querySelector('.graph-manual')"))
+                assert js("document.getElementById('graph-valid').textContent==='Valid graph'")
+                moved_x=js("parseInt(document.querySelector('[data-graph-node='+JSON.stringify("+json.dumps(conv)+")+']').style.left)")
+                assert moved_x>100
+                # Keyboard reposition is also available on the move handle.
+                js("document.querySelector('[data-graph-node='+JSON.stringify("+json.dumps(conv)+")+'] .graph-move-handle').focus()")
+                call("Input.dispatchKeyEvent",{"type":"keyDown","key":"ArrowRight","code":"ArrowRight","windowsVirtualKeyCode":39})
+                call("Input.dispatchKeyEvent",{"type":"keyUp","key":"ArrowRight","code":"ArrowRight","windowsVirtualKeyCode":39})
+                wait_for(lambda:js("parseInt(document.querySelector('[data-graph-node='+JSON.stringify("+json.dumps(conv)+")+']').style.left)")==moved_x+20)
+                shot("preview-graph-free-layout.png")
                 js("document.getElementById('graph-name').value='Custom branched graph'; document.getElementById('graph-name').dispatchEvent(new Event('input'))")
                 js("document.getElementById('graph-save-top').click()")
                 wait_for(lambda:js("document.querySelector('.graph-saved')?.textContent.includes('revision 1')"))
                 graph_records=json.loads(get(url+"/api/graph/designs"))["designs"]
                 assert len(graph_records)==1 and graph_records[0]["analysis"]["valid"] and len(graph_records[0]["graph"]["nodes"])==7
                 assert graph_records[0]["analysis"]["nodes"][merge]["shape"]==[64]
+                assert graph_records[0]["graph"]["layout"][conv]["x"]==moved_x+20
                 assert graph_records[0]["analysis"]["total_parameters"]==32*19*9+256*(64+1)
                 js("window.scrollTo(0,0)");shot("preview-graph-custom.png")
                 js("document.querySelector('.graph-workspace').scrollIntoView({block:'start'})");shot("preview-graph-canvas.png")
@@ -358,7 +376,18 @@ def run():
                     assert js("document.documentElement.scrollWidth<=innerWidth"),f"Graph Studio overflow at {w}"
                     if w==390:
                         js("window.scrollTo(0,0)");shot("preview-graph-mobile.png")
-                print("Freeform Studio: custom DAG from blank, port connections, tensor/parameter validation, source-based templates, revision persistence, responsive layout.")
+                call("Emulation.setDeviceMetricsOverride", {"width":390,"height":844,"deviceScaleFactor":1,"mobile":True})
+                call("Emulation.setTouchEmulationEnabled", {"enabled":True,"maxTouchPoints":1})
+                js("document.querySelector('.graph-move-handle').scrollIntoView({block:'center'})")
+                pt=js("(()=>{const r=document.querySelector('.graph-move-handle').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()")
+                call("Input.dispatchTouchEvent", {"type":"touchStart","touchPoints":[pt]})
+                call("Input.dispatchTouchEvent", {"type":"touchMove","touchPoints":[{"x":pt["x"]+30,"y":pt["y"]+50}]})
+                call("Input.dispatchTouchEvent", {"type":"touchEnd","touchPoints":[]})
+                wait_for(lambda:js("!!document.querySelector('.graph-manual')"))
+                assert js("document.documentElement.scrollWidth<=innerWidth")
+                assert js("document.getElementById('graph-valid').textContent==='Valid graph'")
+                call("Emulation.setTouchEmulationEnabled", {"enabled":False})
+                print("Freeform Studio: custom DAG, ports, validation, saved revisions, movable blocks via mouse/touch/keyboard and responsive layout.")
                 call("Emulation.setDeviceMetricsOverride", {"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
                 js("document.querySelector('button[onclick=\"goStudio()\"]').click()")
                 wait_for(lambda: js("document.querySelector('.studio-valid')?.textContent==='Compatible'"))
