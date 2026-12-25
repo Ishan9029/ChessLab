@@ -79,6 +79,7 @@ class BenchmarkRequest(BaseModel):
     games: Literal[2, 4, 6, 8, 10, 12, 20] = 2
     max_plies: int = Field(default=160, ge=20, le=300)
     opening_suite: Literal["initial-v1","mixed-openings-v1"] = "initial-v1"
+    source_run_id: str | None = Field(default=None,max_length=36)
 
 
 class BenchmarkBusy(Exception):
@@ -276,6 +277,40 @@ def replay_frames(game):
     return frames
 
 
+def configuration(record):
+    result={"games":record["requested_games"],"max_plies":record["max_plies"],"opening_suite":record.get("opening_suite","initial-v1")}
+    for side in ("a","b"):
+        for key in ("id","model_file","level"):
+            result[f"{side}.{key}"]=record["engine_"+side].get(key)
+    return result
+
+
+def run_lineage(source, record):
+    old,new=configuration(source),configuration(record)
+    return {"source_id":source["id"],"source_created_at":source["created_at"],
+            "source_configuration":old,
+            "source_presets":{s:source["engine_"+s].get("preset",{}) for s in ("a","b")},
+            "changes":[{"field":key,"before":old[key],"after":new[key]} for key in old if old[key]!=new[key]],
+            "source_artifacts":{s:source["engine_"+s].get("artifact",{}) for s in ("a","b")},
+            "artifact_comparison":{"a":"pending","b":"pending"}}
+
+
+def compare_source_artifacts(record):
+    lineage=record.get("lineage")
+    if not lineage:
+        return
+    old=lineage["source_configuration"]
+    for side in ("a","b"):
+        current=record["engine_"+side]
+        if any(old[f"{side}.{k}"]!=current.get(k) for k in ("id","model_file")):
+            status="different_selection"
+        else:
+            previous_hash=lineage["source_artifacts"][side].get("sha256")
+            current_hash=current.get("artifact",{}).get("sha256")
+            status="not_recorded" if not previous_hash or not current_hash else ("unchanged" if previous_hash==current_hash else "changed")
+        lineage["artifact_comparison"][side]=status
+
+
 class BenchmarkManager:
     """Single-process local executor. Durable manifests; one job at a time."""
     def __init__(self, folder: Path, seat_factory=None):
@@ -331,10 +366,18 @@ class BenchmarkManager:
                 run = self.get(file.stem)
             except (KeyError, ValueError, OSError):
                 continue
-            entries.append({**{k: run[k] for k in ("id", "created_at", "status", "engine_a", "engine_b", "requested_games", "summary")}, "opening_suite":run.get("opening_suite","initial-v1")})
+            entries.append({**{k: run[k] for k in ("id", "created_at", "status", "engine_a", "engine_b", "requested_games", "summary")}, "opening_suite":run.get("opening_suite","initial-v1"),"source_run_id":run.get("lineage",{}).get("source_id")})
         return sorted(entries, key=lambda r: r["created_at"], reverse=True)
 
     def start(self, req: BenchmarkRequest):
+        source=None
+        if req.source_run_id:
+            try:
+                source=self.get(req.source_run_id)
+            except KeyError:
+                raise EngineUnavailable("Source benchmark was not found") from None
+            if source["status"] in ("queued","running"):
+                raise BenchmarkBusy("Wait for the source benchmark to finish")
         a, a_path = resolve(req.engine_a)
         b, b_path = resolve(req.engine_b)
         with self.lock:
@@ -351,6 +394,8 @@ class BenchmarkManager:
                   "platform": platform.platform(), "python": platform.python_version(), "games": [],
                   "summary": summarize([]), "current_game": 0, "current_ply": 0, "error": None}
         try:
+            if source:
+                record["lineage"]=run_lineage(source,record)
             self._write(record)
             threading.Thread(target=self._run,args=(record,a_path,b_path,cancel),daemon=True,
                              name=f"benchmark-{run_id[:8]}").start()
@@ -403,6 +448,7 @@ class BenchmarkManager:
                 check_artifact(path)
             record["engine_a"]["artifact"]["sha256"] = fingerprint(a_path,cancel)
             record["engine_b"]["artifact"]["sha256"] = fingerprint(b_path,cancel)
+            compare_source_artifacts(record)
             for path in paths.values():
                 check_artifact(path)
             self._write(record)

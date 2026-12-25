@@ -103,3 +103,6 @@ GET /api/benchmarks lists opening_suites; POST accepts opening_suite (initial-v1
 
 ### Reversible graph edits (v3.7)
 Model Studio keeps in-memory bounded past/future snapshots of the declarative graph, selected layer and template, excluding the revision parent. Undo/redo reconstructs a draft using the current saved parent, revalidates through the existing endpoint, and never changes persisted graph records. Template/revision replacement clears in-session edit history. Graph scale is independent of content.
+
+### Benchmark experiment lineage (v3.8)
+A source run can be copied into the form without starting games. The POST benchmark request optionally includes source_run_id referencing a saved inactive benchmark; the server derives configuration deltas against its manifest and, after actual artifact fingerprinting, records primary artifact match status. Source metadata is copied into a new immutable manifest. The original remains unchanged.

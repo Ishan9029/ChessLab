@@ -307,3 +307,34 @@ def test_paired_opening_run_api(monkeypatch,tmp_path):
         assert a["engine_plies"]<=20 and b["engine_plies"]<=20
     replay=c.get(f"/api/benchmarks/{jid}/games/2/replay").json()
     assert replay["opening"]==run["opening_plan"][0]
+
+def test_followup_lineage_records_deltas_hash_changes_and_preserves_source(monkeypatch,tmp_path):
+    paths={name:tmp_path/name for name in ("A","B")}
+    for name,path in paths.items():path.write_bytes(name.encode())
+    monkeypatch.setattr(bench,"resolve",lambda spec:(dict(competitor(spec.model_file),level=spec.level),paths[spec.model_file]))
+    bm=bench.BenchmarkManager(tmp_path/"runs",seat_factory=factory(ScriptedPlayer))
+    monkeypatch.setattr(main,"benchmarks",bm)
+    monkeypatch.setattr(main,"manager",sessions.GameManager())
+    c=TestClient(main.app)
+    req={"engine_a":{"id":"alphazero","model_file":"A","level":0},
+         "engine_b":{"id":"alphazero","model_file":"B","level":0},"games":2,"max_plies":20}
+    def finish(payload):
+        res=c.post("/api/benchmarks",json=payload)
+        assert res.status_code==202,res.text
+        jid=res.json()["id"]
+        deadline=time.monotonic()+5
+        while time.monotonic()<deadline:
+            run=c.get("/api/benchmarks/"+jid).json()
+            if run["status"] not in ("queued","running") and not bm.active:break
+            time.sleep(.02)
+        assert run["status"]=="completed",run
+        return run
+    original=finish(req)
+    assert c.post("/api/benchmarks",json={**req,"source_run_id":"not-found"}).status_code==400
+    paths["A"].write_bytes(b"new local test artifact")
+    new=finish({**req,"games":4,"engine_b":{**req["engine_b"],"level":1},"source_run_id":original["id"]})
+    assert new["lineage"]["source_id"]==original["id"]
+    assert {c["field"]: (c["before"],c["after"]) for c in new["lineage"]["changes"]}=={"games":(2,4),"b.level":(0,1)}
+    assert new["lineage"]["artifact_comparison"]=={"a":"changed","b":"unchanged"}
+    assert c.get("/api/benchmarks/"+original["id"]).json()==original
+    assert c.get("/api/benchmarks").json()["runs"][0]["source_run_id"]==original["id"]

@@ -126,3 +126,6 @@ Training new models, public arbitrary-binary execution, publishing private weigh
 
 ## Reversible editing - 25 December 2026
 - v3.7 provides undo/redo for meaningful in-session graph edits, preserving immutable saved design lineage. Next: reusable experiment configuration and researcher-focused navigation/dataset tooling.
+
+## Experiment lineage and unified research platform - 25 December 2026
+- v3.8 provides one-change follow-up benchmark settings, source lineage and artifact comparison. The owner clarified ChessLab should unify the entire chess ML development lifecycle: architecture, dataset preparation, training configuration (execution deferred), evaluation, controlled benchmarking, diagnosis, model versioning and improvement. Dataset preparation is a key next workspace; build locally and preserve isolation.
