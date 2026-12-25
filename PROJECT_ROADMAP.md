@@ -98,3 +98,6 @@ Training new models, public arbitrary-binary execution, publishing private weigh
 
 ## Version Lab - 25 December 2026
 - Independent release-switching sandbox with annotated version tags, CPU-only loopback process, test-only data by tag and safety checks. Version 2.1 improves the development and QA workflow without altering original main.
+
+## Open Model Studio - 25 December 2026
+- Scope clarified: architecture workbench must not restrict users to SONOX or existing model types. Default general DAG editor provides supported layers, shape validation, editable research-inspired presets and versioned graph drafts. Exact family editor remains available. Arbitrary executable graph/code, exact external checkpoint adapters and training not yet implemented.

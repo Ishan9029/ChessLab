@@ -25,6 +25,7 @@ from core.engine.base import EngineUnavailable  # noqa: E402
 from server import db  # noqa: E402
 from server.benchmarks import BenchmarkBusy, BenchmarkManager, BenchmarkRequest  # noqa: E402
 from server.diagnostics import DiagnosticManager, DiagnosticRequest, positions, SUITE_ID  # noqa: E402
+from server.graph_studio import Graph, GraphStore, analyze as analyze_graph, templates as graph_templates, OPERATORS  # noqa: E402
 from server.studio import Design, DesignStore, inspect_design, TEMPLATES  # noqa: E402
 from server.registry import list_engines  # noqa: E402
 from server.sessions import (  # noqa: E402
@@ -66,6 +67,7 @@ app = FastAPI(title="ChessLab", lifespan=lifespan)
 benchmarks = BenchmarkManager(db.DB_PATH.parent / "benchmarks")
 diagnostics = DiagnosticManager(db.DB_PATH.parent / "diagnostics")
 studio = DesignStore(db.DB_PATH.parent / "designs")
+graphs = GraphStore(db.DB_PATH.parent / "graphs")
 _resource_lock = threading.Lock()
 app.add_middleware(
     CORSMiddleware,
@@ -75,6 +77,34 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+
+
+@app.get("/api/graph/catalog")
+def graph_catalog():
+    return {"operators":OPERATORS,"templates":graph_templates()}
+
+
+@app.post("/api/graph/validate")
+def graph_validate(graph: Graph):
+    return analyze_graph(graph)
+
+
+@app.get("/api/graph/designs")
+def graph_list():
+    return {"designs":graphs.list()}
+
+
+@app.post("/api/graph/designs", status_code=201)
+def graph_save(graph: Graph):
+    try:return graphs.save(graph)
+    except KeyError:raise HTTPException(404,"Parent graph not found") from None
+
+
+@app.get("/api/graph/designs/{identifier}")
+def graph_get(identifier: str):
+    try:return graphs.get(identifier)
+    except KeyError:raise HTTPException(404,"Graph not found") from None
 
 
 @app.get("/api/studio/templates")
