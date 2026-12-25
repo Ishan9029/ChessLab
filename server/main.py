@@ -25,6 +25,7 @@ from core.engine.base import EngineUnavailable  # noqa: E402
 from server import db  # noqa: E402
 from server.benchmarks import BenchmarkBusy, BenchmarkManager, BenchmarkRequest  # noqa: E402
 from server.diagnostics import DiagnosticManager, DiagnosticRequest, positions, SUITE_ID  # noqa: E402
+from server.training_studio import Workflow, STAGES as TRAINING_STAGES, PRESETS as TRAINING_PRESETS, validate_workflow, export_notebook  # noqa: E402
 from server.graph_studio import Graph, GraphStore, analyze as analyze_graph, templates as graph_templates, OPERATORS  # noqa: E402
 from server.studio import Design, DesignStore, inspect_design, TEMPLATES  # noqa: E402
 from server.registry import list_engines  # noqa: E402
@@ -78,6 +79,24 @@ app.add_middleware(
 )
 
 
+
+
+
+@app.get("/api/training/catalog")
+def training_catalog():
+    return {"stages":TRAINING_STAGES,"presets":TRAINING_PRESETS,"graph_designs":graphs.list()}
+
+
+@app.post("/api/training/validate")
+def training_validate(workflow: Workflow):
+    result=validate_workflow(workflow)
+    return {k:v for k,v in result.items() if k!="compiled"}
+
+
+@app.post("/api/training/notebook")
+def training_notebook(workflow: Workflow):
+    try:return export_notebook(workflow)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
 
 
 @app.get("/api/graph/catalog")

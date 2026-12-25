@@ -104,3 +104,8 @@ Open Diagnostics and choose two installed engines/checkpoints with separate pres
 
 ### Version Lab
 From chesslab-dev, run `.\scripts\run-version-lab.ps1` and open http://127.0.0.1:8002 to compare tagged releases in one browser window. Each release keeps independent test data; active games or experiments must finish before switching. See the [contributor guide](docs/ARCHITECTURE.md#compare-released-versions-version-lab-v21).
+
+- [Visual design direction and references](docs/DESIGN_DIRECTION.md)
+
+### Training design (v3.0)
+Open Training to arrange learning stages and export an .ipynb; the generated notebook requires explicit manual enablement and runs outside the site. Import a chosen local Jupyter notebook to reorder or edit cells and export the edited copy without executing it. See the contributor guide for adapter and import limitations.

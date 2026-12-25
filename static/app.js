@@ -37,6 +37,7 @@ const state = {
     levelB: 2,
     colors: "a_white",
   },
+  trainingSpec:null,trainingCatalog:null,trainingValidation:null,trainingTab:"workflow",trainingSelected:null,trainingBusy:false,trainingExporting:false,trainingEpoch:0,trainingError:"",trainingMessage:"",notebook:null,notebookIndex:0,notebookName:"",
   graphSpec:null,graphOps:{},graphTemplates:[],graphLibrary:[],graphAnalysis:null,graphSelected:null,graphConnect:null,graphSaved:null,graphParent:null,graphTemplate:"blank",graphBusy:false,graphSaving:false,graphEpoch:0,graphError:"",
   studioDesign:{name:"SONOX Small",channels:128,blocks:10,parent_id:null}, studioTemplates:[], studioDesigns:[], studioAnalysis:null, studioStage:"trunk", studioParent:null, studioSaved:null, studioEpoch:0, studioBusy:false, studioSaving:false, studioError:"",
   game: null,
@@ -64,7 +65,7 @@ function api(path, opts) {
     ...opts,
   }).then(async (r) => {
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.detail || r.statusText);
+    if (!r.ok) throw new Error(Array.isArray(data.detail)?data.detail.map(x=>x.msg||String(x)).join("; "):data.detail || r.statusText);
     return data;
   });
 }
@@ -140,6 +141,7 @@ function render() {
   else if (state.view === "diagnostics") renderDiagnostics();
   else if (state.view === "studio") renderStudio();
   else if (state.view === "graph") renderGraph();
+  else if (state.view === "training") renderTraining();
   else if (state.view === "game") renderGame();
   else if (state.view === "history") renderHistory();
   else if (state.view === "replay") renderReplay();
@@ -147,7 +149,7 @@ function render() {
 
 function nav() {
   return `<header class="topbar research-nav">
-    <button class="brand research-brand" onclick="goHome()" aria-label="ChessLab home"><span class="brand-mark">CL</span> Chess<span>Lab</span> <small class="version-tag">v2.3</small></button>
+    <button class="brand research-brand" onclick="goHome()" aria-label="ChessLab home"><span class="brand-mark">CL</span> Chess<span>Lab</span> <small class="version-tag">v3.0</small></button>
     <nav aria-label="Main navigation">
       <button class="ghost" onclick="goHome()">Overview</button>
       <button class="ghost" onclick="goCatalog()">Models</button>
@@ -155,6 +157,7 @@ function nav() {
       <button class="ghost" onclick="goBenchmarks()">Benchmarks</button>
       <button class="ghost" onclick="goDiagnostics()">Diagnostics</button>
       <button class="ghost" onclick="goGraph()">Studio</button>
+      <button class="ghost" onclick="goTraining()">Training</button>
       <button class="ghost" onclick="goHistory()">History</button>
     </nav>
   </header>`;
@@ -224,6 +227,7 @@ function renderHome() {
           <button class="research-tool" onclick="goBenchmarks()"><span class="tool-icon">B</span><span class="tool-copy"><strong>Benchmark lab</strong><span>Run paired matches and review measured outcomes.</span></span><span class="tool-arrow">↗</span></button>
           <button class="research-tool" onclick="goDiagnostics()"><span class="tool-icon">D</span><span class="tool-copy"><strong>Position diagnostics</strong><span>Find missed mates and inspect the evidence.</span></span><span class="tool-arrow">→</span></button>
           <button class="research-tool" onclick="goGraph()"><span class="tool-icon">S</span><span class="tool-copy"><strong>Model Studio</strong><span>Design a neural network visually; validate and save revisions.</span></span><span class="tool-arrow">&rsaquo;</span></button>
+          <button class="research-tool" onclick="goTraining()"><span class="tool-icon">T</span><span class="tool-copy"><strong>Training workflow</strong><span>Compose learning stages and export a portable notebook.</span></span><span class="tool-arrow">&rsaquo;</span></button>
           <button class="research-tool" onclick="goHistory()"><span class="tool-icon">H</span><span class="tool-copy"><strong>Result history</strong><span>Review completed games and export PGN.</span></span><span class="tool-arrow">↗</span></button>
         </div>
       </section>
@@ -1414,7 +1418,7 @@ function renderGraph(){
   const issueCount=a?.errors.length||0;
   const valid=a?.valid===true;
   app.innerHTML=nav()+`<main class="graph-shell studio-shell">
-    <div class="graph-header"><div><div class="eyebrow">MODEL STUDIO / OPEN ARCHITECTURE</div><h1>Build your own model<span>.</span></h1><p>Start blank or remix a research-inspired template. Add and connect layers, inspect tensor shapes, and version your design without code.</p></div><div class="graph-header-actions"><button class="ghost" onclick="goStudio()">Exact SONOX editor</button><button class="primary" id="graph-save-top" onclick="graphSave()" ${state.graphBusy||state.graphSaving||!a?"disabled":""}>${state.graphSaving?"Saving…":valid?"Save design":"Save draft"}</button></div></div>
+    <div class="graph-header"><div><div class="eyebrow">MODEL STUDIO / OPEN ARCHITECTURE</div><h1>Build your own model<span>.</span></h1><p>Start blank or remix a research-inspired template. Add and connect layers, inspect tensor shapes, and version your design without code.</p></div><div class="graph-header-actions"><button class="ghost" onclick="goStudio()">Exact SONOX editor</button><button class="ghost" onclick="goTraining(true)">Training workflow</button><button class="primary" id="graph-save-top" onclick="graphSave()" ${state.graphBusy||state.graphSaving||!a?"disabled":""}>${state.graphSaving?"Saving…":valid?"Save design":"Save draft"}</button></div></div>
     <div class="graph-templates"><div class="graph-field"><label for="graph-template">STARTING POINT</label><select id="graph-template"><option value="" disabled ${!state.graphTemplate?"selected":""}>Select a starting template (replaces graph)</option>${state.graphTemplates.map(t=>`<option value="${t.id}" ${t.id===state.graphTemplate?"selected":""}>${escapeHTML(t.title)}</option>`).join("")}</select></div><div><strong>${escapeHTML(selectedTemplate?.title||"Custom design")}</strong><p>${escapeHTML(selectedTemplate?.description||"Build any directed acyclic architecture supported by the available layer blocks.")} ${selectedTemplate?.source?`<a href="${selectedTemplate.source}" target="_blank" rel="noopener">Research source ↗</a>`:""}</p></div></div>
     <div class="graph-status"><div><small>VALIDATION</small><strong class="${valid?"graph-valid-text":"graph-warning-text"}" id="graph-valid">${state.graphBusy?"Checking…":valid?"Valid graph":issueCount?issueCount+" issues":"Draft"}</strong></div><div><small>TRAINABLE PARAMS</small><strong id="graph-total">${valid?graphNum(a.total_parameters):"—"}</strong></div><div><small>FP32 WEIGHTS ONLY</small><strong>${valid?a.weights_fp32_mib.toFixed(1)+" MiB":"—"}</strong></div><div><small>LAYERS</small><strong>${spec.nodes.length}</strong></div></div>
     <div class="graph-workspace">
@@ -1448,6 +1452,193 @@ function renderGraph(){
   canvas.ondragover=e=>e.preventDefault();canvas.ondrop=e=>{e.preventDefault();const kind=e.dataTransfer.getData("text/plain");if(Object.hasOwn(ops,kind))graphAdd(kind);};
   graphResize=new ResizeObserver(()=>graphDrawEdges());graphResize.observe(canvas);
   requestAnimationFrame(graphDrawEdges);
+}
+
+
+// Visual training workflow and notebook editor. Notebooks are never executed by ChessLab.
+let trainingCounter=0;
+async function goTraining(useGraph=false){
+  if(state.ws){alert("Leave the current game before designing a training workflow.");return;}
+  stopBenchmarkPolling();stopDiagPolling();state.view="training";state.trainingTab="workflow";state.trainingError="";
+  const requestedGraph=useGraph?graphCopy(state.graphSpec):null;
+  renderTraining();
+  try{
+    const catalog=await api("/api/training/catalog");
+    if(state.view!=="training")return;
+    state.trainingCatalog=catalog;
+    if(!state.trainingSpec){state.trainingSpec=graphCopy(catalog.presets[0].workflow);state.trainingSelected=state.trainingSpec.stages[0]?.id;}
+    if(requestedGraph)state.trainingSpec.architecture={kind:"graph",channels:64,blocks:4,graph:requestedGraph};
+    await validateTraining();
+  }catch(e){state.trainingError=e.message;if(state.view==="training")renderTraining();}
+}
+window.goTraining=goTraining;
+async function validateTraining(){
+  if(!state.trainingSpec)return;
+  const epoch=++state.trainingEpoch;state.trainingBusy=true;state.trainingError="";
+  renderTraining();
+  try{
+    const result=await api("/api/training/validate",{method:"POST",body:JSON.stringify(state.trainingSpec)});
+    if(state.view!=="training"||epoch!==state.trainingEpoch)return;
+    state.trainingValidation=result;state.trainingBusy=false;renderTraining();
+  }catch(e){if(epoch===state.trainingEpoch&&state.view==="training"){state.trainingError=e.message;state.trainingBusy=false;renderTraining();}}
+}
+function trainingChanged(){state.trainingValidation=null;validateTraining();}
+window.trainingTab=tab=>{state.trainingTab=tab;state.trainingError="";renderTraining();};
+window.trainingPreset=id=>{
+  if(state.trainingExporting)return;const template=state.trainingCatalog.presets.find(x=>x.id===id);if(!template)return;
+  const architecture=state.trainingSpec.architecture;
+  state.trainingSpec=graphCopy(template.workflow);state.trainingSpec.architecture=architecture;state.trainingSelected=state.trainingSpec.stages[0]?.id;trainingChanged();
+};
+window.trainingArchitecture=id=>{
+  if(state.trainingExporting)return;
+  const s=state.trainingSpec;
+  if(id==="sonox"){s.architecture={kind:"sonox",channels:64,blocks:4,graph:null};}
+  else if(id==="embedded")return;
+  else{const record=state.trainingCatalog.graph_designs.find(x=>x.id===id);if(!record)return;s.architecture={kind:"graph",channels:64,blocks:4,graph:graphCopy(record.graph)};}
+  trainingChanged();
+};
+window.trainingGlobal=(key,value)=>{if(state.trainingExporting)return;state.trainingSpec[key]=value;trainingChanged();};
+window.trainingArchField=(key,value)=>{if(state.trainingExporting)return;state.trainingSpec.architecture[key]=value;trainingChanged();};
+window.trainingAdd=kind=>{
+  if(state.trainingExporting||!state.trainingCatalog.stages[kind]||state.trainingSpec.stages.length>=20)return;
+  const p=Object.fromEntries(Object.entries(state.trainingCatalog.stages[kind].fields).map(([k,f])=>[k,f.default]));
+  const id="stage"+Date.now().toString(36)+"_"+(++trainingCounter);
+  state.trainingSpec.stages.push({id,kind,params:p});state.trainingSelected=id;trainingChanged();
+};
+window.trainingSelect=id=>{state.trainingSelected=id;renderTraining();};
+window.trainingRemove=id=>{
+  if(state.trainingExporting)return;
+  state.trainingSpec.stages=state.trainingSpec.stages.filter(s=>s.id!==id);
+  state.trainingSelected=state.trainingSpec.stages[0]?.id||null;trainingChanged();
+};
+window.trainingMove=(id,index)=>{
+  if(state.trainingExporting)return;
+  const list=state.trainingSpec.stages,old=list.findIndex(s=>s.id===id);
+  if(old<0||index<0||index>=list.length||old===index)return;
+  const [item]=list.splice(old,1);list.splice(index,0,item);state.trainingSelected=id;trainingChanged();
+};
+window.trainingSetting=(id,key,value)=>{
+  if(state.trainingExporting)return;
+  const s=state.trainingSpec.stages.find(x=>x.id===id);if(!s)return;
+  s.params[key]=value;trainingChanged();
+};
+function downloadNotebook(notebook,name){
+  const file=(name||"chesslab-workflow").replace(/[^a-zA-Z0-9_-]/g,"_").slice(0,100)||"chesslab-workflow";
+  const blob=new Blob([JSON.stringify(notebook,null,2)],{type:"application/x-ipynb+json"});
+  const url=URL.createObjectURL(blob),link=document.createElement("a");
+  link.href=url;link.download=file+".ipynb";document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+window.trainingExport=async()=>{
+  if(state.trainingExporting||state.trainingBusy||!state.trainingValidation?.valid)return;
+  state.trainingExporting=true;state.trainingError="";renderTraining();
+  try{
+    const notebook=await api("/api/training/notebook",{method:"POST",body:JSON.stringify(state.trainingSpec)});
+    downloadNotebook(notebook,state.trainingSpec.name);
+    state.trainingMessage="Notebook downloaded. Training remains disabled until you explicitly enable it inside Jupyter.";
+  }catch(e){state.trainingError=e.message;}
+  state.trainingExporting=false;if(state.view==="training")renderTraining();
+};
+function nbSource(cell){return Array.isArray(cell.source)?cell.source.join(""):typeof cell.source==="string"?cell.source:"";}
+window.trainingImport=async file=>{
+  if(!file)return;
+  state.trainingError="";
+  try{
+    if(file.size>25*1024*1024)throw new Error("Notebook too large for this local editor (25 MiB limit). Save a copy with outputs cleared first.");
+    const nb=JSON.parse(await file.text());
+    if(nb.nbformat!==4||!Array.isArray(nb.cells)||nb.cells.length>1000||!nb.metadata||nb.cells.some(c=>!["code","markdown","raw"].includes(c.cell_type)||!(typeof c.source==="string"||Array.isArray(c.source))))throw new Error("Expected a valid Jupyter v4 notebook, at most 1000 cells.");
+    state.notebook=nb;state.notebookName=file.name.replace(/\.ipynb$/i,"");state.notebookIndex=0;
+    state.trainingTab="notebook";
+  }catch(e){state.trainingError=e.message;}
+  renderTraining();
+};
+window.notebookSelect=i=>{state.notebookIndex=i;renderTraining();};
+window.notebookMove=(from,to)=>{
+  const cells=state.notebook?.cells;
+  if(!cells||from===to||from<0||to<0||from>=cells.length||to>=cells.length)return;
+  const [cell]=cells.splice(from,1);cells.splice(to,0,cell);state.notebookIndex=to;renderTraining();
+};
+window.notebookDelete=i=>{
+  if(!state.notebook?.cells[i]||!confirm("Remove this cell from the edited copy? The original file is unchanged."))return;
+  state.notebook.cells.splice(i,1);state.notebookIndex=Math.max(0,Math.min(i,state.notebook.cells.length-1));renderTraining();
+};
+window.notebookAdd=()=>{
+  if(!state.notebook)return;
+  const cell={cell_type:"markdown",id:"cell-"+Date.now().toString(36),metadata:{},source:["# New note\n"]};
+  state.notebook.cells.splice(state.notebookIndex+1,0,cell);
+  state.notebookIndex=Math.min(state.notebookIndex+1,state.notebook.cells.length-1);renderTraining();
+};
+window.notebookEdit=(i,value)=>{
+  const cell=state.notebook?.cells[i];if(!cell)return;
+  if(nbSource(cell)===value)return;
+  cell.source=value;
+  if(cell.cell_type==="code"){cell.outputs=[];cell.execution_count=null;}
+  const card=app.querySelector('[data-nb-index="'+i+'"]');
+  if(card){card.querySelector(".training-stage-main strong").textContent=nbSource(cell).split("\n").find(t=>t.trim())?.slice(0,90)||"Empty cell";card.querySelector(".training-stage-main span").textContent=nbSource(cell).split("\n").length+" lines"+(cell.cell_type==="code"?" · "+(cell.outputs?.length||0)+" outputs preserved":"");}
+};
+window.notebookDownload=()=>{if(state.notebook)downloadNotebook(state.notebook,state.notebookName+"-edited");};
+window.notebookWorkflow=async()=>{
+  const spec=state.notebook?.metadata?.chesslab_training?.workflow;
+  if(!spec)return;
+  try{
+    const result=await api("/api/training/validate",{method:"POST",body:JSON.stringify(spec)});
+    state.trainingSpec=graphCopy(spec);state.trainingSelected=spec.stages[0]?.id||null;state.trainingTab="workflow";state.trainingValidation=result;state.trainingError="";
+    state.trainingMessage="Imported the managed workflow as a new design. The original notebook and custom code remain separately available in Notebook editor.";
+    renderTraining();
+  }catch(e){state.trainingError="Managed workflow cannot be imported: "+e.message;renderTraining();}
+};
+function trainingField(stage,key,field){
+  const value=stage.params[key]??field.default;
+  const handler=`trainingSetting('${stage.id}','${key}',`;
+  if(field.type==="select")return `<div class="graph-field"><label for="train-${key}">${escapeHTML(field.label)}</label><select id="train-${key}" onchange="${handler}this.value)">${field.options.map(o=>`<option ${value===o?"selected":""}>${escapeHTML(o)}</option>`).join("")}</select></div>`;
+  const numeric=field.type==="number";
+  return `<div class="graph-field"><label for="train-${key}">${escapeHTML(field.label)}</label><input id="train-${key}" type="${numeric?"number":"text"}" ${numeric?`min="${field.min}" max="${field.max}" step="${field.step}"`:`maxlength="${field.max}"`} value="${escapeHTML(value)}" onchange="${handler}${numeric?"Number(this.value)":"this.value"})"></div>`;
+}
+function renderTrainingNotebook(){
+  const nb=state.notebook,index=state.notebookIndex,c=nb?.cells[index];
+  return `<section class="training-import"><div><div class="eyebrow">LOCAL NOTEBOOK EDITOR</div><h2>Open an existing training notebook.</h2><p>Files stay in your browser. Reorder cells visually, add notes, remove cells, or edit their source; metadata and unmodified outputs are preserved. Arbitrary Python is not executed or automatically converted into a reliable training graph.</p></div><label class="training-file">Choose .ipynb<input type="file" accept=".ipynb,application/json" onchange="trainingImport(this.files[0])"></label></section>
+    ${nb?`<div class="training-workspace notebook-workspace"><section class="training-flow"><div class="graph-panel-head"><div><div class="eyebrow">NOTEBOOK CELL FLOW</div><h2>${escapeHTML(state.notebookName)}</h2></div><div class="training-links"><button class="ghost" onclick="notebookAdd()">+ Markdown</button><button class="primary" id="notebook-download" onclick="notebookDownload()">Download edited .ipynb</button></div></div>
+    ${nb.metadata?.chesslab_training?.workflow?`<div class="training-note"><strong>ChessLab-managed workflow detected.</strong> Extract its editable stage settings to generate a new notebook. Your imported cells and custom code stay available here; the new generation does not silently merge custom changes. <button class="ghost" onclick="notebookWorkflow()">Open workflow</button></div>`:""}
+    <div class="notebook-cells">${nb.cells.map((cell,i)=>`<article draggable="true" data-nb-index="${i}" class="training-stage ${i===index?"training-selected":""}"><button class="training-stage-main" onclick="notebookSelect(${i})"><small>CELL ${i+1} · ${escapeHTML(cell.cell_type.toUpperCase())}</small><strong>${escapeHTML(nbSource(cell).split("\n").find(t=>t.trim())?.slice(0,90)||"Empty cell")}</strong><span>${nbSource(cell).split("\n").length} lines ${cell.cell_type==="code"?" · "+(cell.outputs?.length||0)+" outputs preserved":""}</span></button><div class="training-stage-controls"><button title="Move earlier" onclick="notebookMove(${i},${i-1})" ${i===0?"disabled":""}>↑</button><button title="Move later" onclick="notebookMove(${i},${i+1})" ${i===nb.cells.length-1?"disabled":""}>↓</button></div></article>`).join("")||"<p>No cells in this notebook.</p>"}</div></section>
+    <aside class="training-inspector"><div class="eyebrow">CELL INSPECTOR</div><h2>${c?"Edit cell "+(index+1):"Select cell"}</h2>${c?`<label class="graph-label" for="nb-source">${escapeHTML(c.cell_type.toUpperCase())} SOURCE</label><textarea id="nb-source" spellcheck="false" onchange="notebookEdit(${index},this.value)">${escapeHTML(nbSource(c))}</textarea><p class="graph-foot">Changing a code cell clears its old output and execution count so stale results are not presented as current. Unmodified cells retain their metadata and outputs.</p><button class="ghost graph-remove" onclick="notebookDelete(${index})">Remove this cell</button>`:""}</aside></div>`:""}
+  `;
+}
+function renderTraining(){
+  if(state.view!=="training")return;
+  const s=state.trainingSpec,catalog=state.trainingCatalog,a=state.trainingValidation;
+  if(!s||!catalog){app.innerHTML=nav()+'<main class="research-shell"><h1>Training Workflow</h1><p class="quiet">'+escapeHTML(state.trainingError||"Loading the workflow builder…")+'</p></main>';return;}
+  const selected=s.stages.find(x=>x.id===state.trainingSelected);
+  const fields=selected?catalog.stages[selected.kind]?.fields||{}:{};
+  const arch=s.architecture,valid=a?.valid===true;
+  app.innerHTML=nav()+`<main class="graph-shell studio-shell training-shell"><div class="graph-header"><div><div class="eyebrow">CHESSLAB / STAGE THREE · TRAINING DESIGN</div><h1>Design the learning journey<span>.</span></h1><p>Compose your training strategy visually, then export a portable Jupyter notebook to run yourself. ChessLab never starts training here.</p></div><span class="studio-badge"><span>●</span> EXPORT ONLY <small>No training running</small></span></div>
+  <div class="training-tabs"><button class="${state.trainingTab==="workflow"?"active":""}" onclick="trainingTab('workflow')">Training workflow</button><button class="${state.trainingTab==="notebook"?"active":""}" onclick="trainingTab('notebook')">Import / edit notebook</button></div>
+  ${state.trainingTab==="notebook"?renderTrainingNotebook():`
+  <section class="training-setup"><div class="graph-field"><label>Workflow name</label><input type="text" maxlength="80" value="${escapeHTML(s.name)}" onchange="trainingGlobal('name',this.value)"></div><div class="graph-field"><label>Starting workflow</label><select id="training-preset" onchange="trainingPreset(this.value)"><option value="" selected disabled>Choose a preset</option>${catalog.presets.map(p=>`<option value="${p.id}">${escapeHTML(p.label)}</option>`).join("")}</select></div><div class="graph-field"><label>Architecture</label><select id="training-architecture" onchange="trainingArchitecture(this.value)"><option value="sonox" ${arch.kind==="sonox"?"selected":""}>Exact SONOX architecture</option>${arch.kind==="graph"?`<option value="embedded" selected>${escapeHTML(arch.graph?.name||"Current graph")}</option>`:""}${catalog.graph_designs.filter(g=>g.status==="validated").map(g=>`<option value="${g.id}">${escapeHTML(g.graph.name)} · rev ${g.revision}</option>`).join("")}</select></div>
+    ${arch.kind==="sonox"?`<div class="graph-field"><label>Channels (multiple of 16)</label><input type="number" min="16" max="256" step="16" value="${arch.channels}" onchange="trainingArchField('channels',Number(this.value))"></div><div class="graph-field"><label>Residual blocks</label><input type="number" min="0" max="24" value="${arch.blocks}" onchange="trainingArchField('blocks',Number(this.value))"></div>`:`<div class="training-note"><strong>Custom graph selected</strong><p>Training export currently requires one 19 × 8 × 8 input, 4,672 raw policy logits and an optional scalar value head (required for MCTS). Other valid architecture designs stay available in Studio.</p></div>`}
+    <div class="graph-field"><label>Device in your notebook</label><select onchange="trainingGlobal('device',this.value)">${["auto","cpu","cuda"].map(v=>`<option ${s.device===v?"selected":""}>${v}</option>`).join("")}</select></div><div class="graph-field"><label>Random seed</label><input type="number" min="0" max="2147483647" value="${s.seed}" onchange="trainingGlobal('seed',Number(this.value))"></div><div class="graph-field"><label>Checkpoint path (optional; on your training machine)</label><input type="text" maxlength="300" value="${escapeHTML(s.start_checkpoint)}" onchange="trainingGlobal('start_checkpoint',this.value)"></div><div class="graph-field"><label>Output directory on your training machine</label><input type="text" maxlength="300" value="${escapeHTML(s.output_dir)}" onchange="trainingGlobal('output_dir',this.value)"></div>
+  </section>
+  <div class="training-workspace"><aside class="training-palette"><div class="eyebrow">STAGE LIBRARY</div><h2>Add learning stages</h2>${Object.entries(catalog.stages).map(([k,t])=>`<button class="training-add" draggable="true" data-training-kind="${k}" onclick="trainingAdd('${k}')"><strong>＋ ${escapeHTML(t.label)}</strong><small>${escapeHTML(t.description)}</small></button>`).join("")}<p class="graph-foot">Arrange stages in the order they should run. Initialization and final checkpoint are included in the export.</p></aside>
+    <section class="training-flow"><div class="graph-panel-head"><div><div class="eyebrow">EDITABLE TRAINING FLOW</div><h2>Pipeline</h2></div><span class="studio-pill">${s.stages.length} stages</span></div><div class="training-stage locked"><div class="training-stage-main"><small>START / INITIALIZATION</small><strong>${s.start_checkpoint?"Load trusted local checkpoint":"Initialize random model"}</strong><span>${arch.kind==="sonox"?"SONOX-compatible network":escapeHTML(arch.graph?.name||"Custom graph")}</span></div></div>
+    <div class="training-stage-list" id="training-stage-list">${s.stages.map((st,i)=>`<div class="training-arrow" aria-hidden="true">↓</div><article draggable="true" data-training-id="${st.id}" class="training-stage ${st.id===state.trainingSelected?"training-selected":""}"><button class="training-stage-main" onclick="trainingSelect('${st.id}')"><small>STAGE ${String(i+1).padStart(2,"0")}</small><strong>${escapeHTML(catalog.stages[st.kind]?.label||st.kind)}</strong><span>${escapeHTML(catalog.stages[st.kind]?.description||"")}</span></button><div class="training-stage-controls"><button title="Move earlier" onclick="trainingMove('${st.id}',${i-1})" ${i===0?"disabled":""}>↑</button><button title="Move later" onclick="trainingMove('${st.id}',${i+1})" ${i===s.stages.length-1?"disabled":""}>↓</button></div></article>`).join("")}</div>
+    <div class="training-arrow">↓</div><div class="training-stage locked"><div class="training-stage-main"><small>END / OUTPUT</small><strong>Save final checkpoint &amp; metrics</strong><span>Notebook output directory</span></div></div>
+    <p class="graph-foot">Drag stages to reorder them or use the arrow controls. The sequence is the execution order in the exported notebook.</p></section>
+    <aside class="training-inspector"><div class="eyebrow">STAGE INSPECTOR</div><h2>${selected?escapeHTML(catalog.stages[selected.kind]?.label||selected.kind):"Select a stage"}</h2>
+    ${selected?`<p>${escapeHTML(catalog.stages[selected.kind]?.description||"")}</p>${Object.entries(fields).map(([k,f])=>trainingField(selected,k,f)).join("")}<button class="ghost graph-remove" onclick="trainingRemove('${selected.id}')">Remove stage</button>`:"<p>Choose any stage to edit its settings.</p>"}
+    <div class="training-validation"><div class="eyebrow">NOTEBOOK VALIDATION</div><strong id="training-valid" class="${valid?"graph-valid-text":"graph-warning-text"}">${state.trainingBusy?"Checking…":valid?"Ready to export":"Resolve settings"}</strong>${a?.errors.length?`<ul>${a.errors.map(e=>`<li>${escapeHTML(e)}</li>`).join("")}</ul>`:""}${a?.warnings.length?`<details><summary>Notes &amp; limitations</summary><ul>${a.warnings.map(e=>`<li>${escapeHTML(e)}</li>`).join("")}</ul></details>`:""}</div>
+    <button id="training-export" class="primary graph-full" onclick="trainingExport()" ${state.trainingBusy||state.trainingExporting||!valid?"disabled":""}>${state.trainingExporting?"Generating…":"Download training .ipynb"}</button><p class="graph-foot">Portable reference implementation, disabled by default. Set RUN_TRAINING=True deliberately in Jupyter after reviewing settings. No datasets or checkpoints uploaded here.</p></aside></div>`}
+  <p class="err" role="status">${escapeHTML(state.trainingError)}</p><p class="graph-saved" role="status">${escapeHTML(state.trainingMessage||"")}</p></main>`;
+  document.querySelectorAll("[data-training-kind]").forEach(el=>el.ondragstart=e=>e.dataTransfer.setData("text/plain","kind:"+el.dataset.trainingKind));
+  document.querySelectorAll("[data-training-id]").forEach(el=>{
+    el.ondragstart=e=>e.dataTransfer.setData("text/plain","stage:"+el.dataset.trainingId);
+    el.ondragover=e=>e.preventDefault();
+    el.ondrop=e=>{e.preventDefault();e.stopPropagation();const data=e.dataTransfer.getData("text/plain");if(data.startsWith("stage:"))trainingMove(data.slice(6),state.trainingSpec.stages.findIndex(st=>st.id===el.dataset.trainingId));else if(data.startsWith("kind:"))trainingAdd(data.slice(5));};
+  });
+  const list=document.getElementById("training-stage-list");
+  if(list){list.ondragover=e=>e.preventDefault();list.ondrop=e=>{e.preventDefault();const data=e.dataTransfer.getData("text/plain");if(data.startsWith("kind:"))trainingAdd(data.slice(5));};}
+  document.querySelectorAll("[data-nb-index]").forEach(el=>{
+    el.ondragstart=e=>e.dataTransfer.setData("text/plain","cell:"+el.dataset.nbIndex);
+    el.ondragover=e=>e.preventDefault();el.ondrop=e=>{e.preventDefault();const data=e.dataTransfer.getData("text/plain");if(data.startsWith("cell:"))notebookMove(Number(data.slice(5)),Number(el.dataset.nbIndex));};
+  });
 }
 
 loadMeta().then(render).catch((e) => {
