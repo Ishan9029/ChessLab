@@ -58,7 +58,7 @@ const state = {
   benchmarkError: "",
   benchmarkTimer: null,
   benchmarkStarting: false,
-  diagRuns: [], diagRun: null, diagActive:false, diagTimer:null, diagError:"", diagStarting:false, diagPosition:0, diagBoardMode:"before",
+  diagRuns: [], diagRun: null, diagSuites:[], diagSuiteId:"mate-in-one-v1", diagProofRoot:0, diagProofReply:0, diagActive:false, diagTimer:null, diagError:"", diagStarting:false, diagPosition:0, diagBoardMode:"before",
 };
 
 function api(path, opts) {
@@ -157,7 +157,7 @@ function nav() {
     ["Studio","goGraph()","graph"],["Training","goTraining()","training"],["History","goHistory()","history"]
   ];
   const active=state.view==="studio"?"graph":state.view==="replay"?"history":state.view;
-  return `<header class="topbar research-nav"><button class="brand research-brand" onclick="goHome()" aria-label="ChessLab home"><span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="5" width="22" height="22" rx="5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9 16h14M16 9v14M9 9l14 14" stroke="currentColor" stroke-width="1.3" opacity=".8"/><circle cx="9" cy="9" r="2.4" fill="currentColor"/><circle cx="23" cy="23" r="2.4" fill="currentColor"/><circle cx="16" cy="16" r="3" fill="currentColor"/></svg></span><span class="brand-word">Chess<span>Lab</span></span><small class="version-tag">v3.4</small></button>
+  return `<header class="topbar research-nav"><button class="brand research-brand" onclick="goHome()" aria-label="ChessLab home"><span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="5" width="22" height="22" rx="5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9 16h14M16 9v14M9 9l14 14" stroke="currentColor" stroke-width="1.3" opacity=".8"/><circle cx="9" cy="9" r="2.4" fill="currentColor"/><circle cx="23" cy="23" r="2.4" fill="currentColor"/><circle cx="16" cy="16" r="3" fill="currentColor"/></svg></span><span class="brand-word">Chess<span>Lab</span></span><small class="version-tag">v3.5</small></button>
   <nav aria-label="Main navigation">${items.map(([label,action,view])=>`<button class="ghost nav-item ${active===view?"nav-current":""}" onclick="${action}" ${active===view?'aria-current="page"':""}>${label}</button>`).join("")}</nav></header>`;
 }
 
@@ -458,7 +458,7 @@ async function goDiagnostics(){
   if(state.ws){alert("Leave the current game before opening diagnostics.");return;}
   stopBenchmarkPolling();stopDiagPolling();state.view="diagnostics";state.diagError="";
   try{
-    await loadMeta();const data=await api("/api/diagnostics");state.diagRuns=data.runs;state.diagActive=data.active;
+    await loadMeta();const data=await api("/api/diagnostics");state.diagRuns=data.runs;state.diagActive=data.active;state.diagSuites=data.suites||[];
     if(state.view!=="diagnostics")return;
     if(state.diagRun)await openDiagnostic(state.diagRun.id);else renderDiagnostics();
   }catch(e){state.diagError=e.message;if(state.view==="diagnostics")renderDiagnostics();}
@@ -470,7 +470,7 @@ async function openDiagnostic(id){
   try{
     const run=await api("/api/diagnostics/"+encodeURIComponent(id));
     if(state.view!=="diagnostics")return;
-    if(state.diagRun?.id!==id){state.diagPosition=0;state.diagBoardMode="before";}
+    if(state.diagRun?.id!==id){state.diagPosition=0;state.diagBoardMode="before";state.diagProofRoot=0;state.diagProofReply=0;}
     state.diagRun=run;state.diagError="";renderDiagnostics();
     if(["queued","running"].includes(run.status))state.diagTimer=setTimeout(()=>openDiagnostic(id),1200);
     else state.diagActive=false;
@@ -482,7 +482,7 @@ window.startDiagnostic=async()=>{
   state.diagStarting=true;state.diagError="";renderDiagnostics();
   const f=state.form;
   try{
-    const run=await api("/api/diagnostics",{method:"POST",body:JSON.stringify({engine_a:{id:f.engineA,level:f.levelA,model_file:f.modelA||undefined},engine_b:{id:f.engineB,level:f.levelB,model_file:f.modelB||undefined}})});
+    const run=await api("/api/diagnostics",{method:"POST",body:JSON.stringify({engine_a:{id:f.engineA,level:f.levelA,model_file:f.modelA||undefined},engine_b:{id:f.engineB,level:f.levelB,model_file:f.modelB||undefined},suite:state.diagSuiteId})});
     state.diagActive=true;await openDiagnostic(run.id);
   }catch(e){state.diagError=e.message;}
   finally{state.diagStarting=false;if(state.view==="diagnostics")renderDiagnostics();}
@@ -490,13 +490,16 @@ window.startDiagnostic=async()=>{
 window.cancelDiagnostic=async()=>{try{await api("/api/diagnostics/"+encodeURIComponent(state.diagRun.id)+"/cancel",{method:"POST"});await openDiagnostic(state.diagRun.id);}catch(e){state.diagError=e.message;renderDiagnostics();}};
 function renderDiagnostics(){
   if(state.diagRun){renderDiagResult();return;}
+  const suites=state.diagSuites.length?state.diagSuites:[{id:"mate-in-one-v1",title:"Mate in one",objective:"Deliver immediate checkmate.",description:"Four motifs, both colors.",positions:8}];
+  const chosen=suites.find(x=>x.id===state.diagSuiteId)||suites[0];
   const valid=state.engines.some(e=>e.available&&e.id===state.form.engineA)&&state.engines.some(e=>e.available&&e.id===state.form.engineB);
   app.innerHTML=nav()+`<main class="research-shell">
    <div class="catalog-heading"><div><div class="eyebrow">RESEARCH / POSITION SUITES</div><h1>Position diagnostics</h1><p>Compare tactical accuracy on the same positions. Inspect every result on the board.</p></div><button class="ghost" onclick="goDiagnostics()">Refresh runs</button></div>
    <section class="benchmark-config">
-    <div class="diag-suite"><div><span class="eyebrow">EXACT TACTICS / V1</span><h2>Mate in one</h2><p>Eight positions · four motifs · both colors. All accepted moves are verified by chess rules, including alternative promotions.</p></div><span class="chip">8 positions</span></div>
+    <div class="diag-suite"><div><span class="eyebrow">EXACT TACTICS / VERSIONED SUITES</span><h2>${escapeHTML(chosen.title)}</h2><p>${escapeHTML(chosen.objective)} ${escapeHTML(chosen.description)}</p></div><span class="chip">${chosen.positions} positions</span></div>
+    <div class="diag-suite-picker" aria-label="Choose diagnostic objective">${suites.map(s=>`<button type="button" class="ghost ${s.id===chosen.id?"selected":""}" aria-pressed="${s.id===chosen.id}" onclick="chooseDiagSuite('${escapeHTML(s.id)}')"><strong>${escapeHTML(s.title)}</strong><small>${s.positions} positions · ${escapeHTML(s.id)}</small></button>`).join("")}</div>
     <div class="comparison-grid">${benchmarkCompetitor("A")}${benchmarkCompetitor("B")}</div>
-    <p class="benchmark-method">This is a narrow tactical check, not a general-strength or Elo estimate. Errors and illegal moves are reported separately from legal missed mates. Each model uses its own selected preset.</p>
+    <p class="benchmark-method">This is a narrow tactical check, not a general-strength or Elo estimate. Errors and illegal moves are reported separately from legal moves that fail the objective. Each model uses its own selected preset.</p>
     <p class="err" role="status">${escapeHTML(state.diagError)}</p>
     <button class="primary" onclick="startDiagnostic()" ${!valid||state.diagStarting||state.diagActive||state.health?.liveGames>0?"disabled":""}>${state.diagStarting?"Starting…":"Run position suite"}</button>
     <span class="quiet">Runs on your laptop with the chosen engine settings.</span>
@@ -511,28 +514,44 @@ function renderDiagnostics(){
   }
   app.querySelectorAll("[data-diag-id]").forEach(btn=>btn.onclick=()=>openDiagnostic(btn.dataset.diagId));
 }
-function diagStatus(x){return {solved:"Solved",missed:"Missed mate",illegal:"Illegal move",error:"Engine error"}[x]||"Not tested";}
-function diagBoard(position){
+window.chooseDiagSuite=id=>{if(state.diagSuites.some(s=>s.id===id)){state.diagSuiteId=id;renderDiagnostics();}};
+function diagStatus(x){return {solved:"Solved",missed:state.diagRun?.suite==="defend-mate-v1"?"Missed defense":"Missed mate",illegal:"Illegal move",error:"Engine error"}[x]||"Not tested";}
+function diagChosen(position){
   const mode=state.diagBoardMode;
-  const chosen=mode==="before"?null:mode==="expected"?position.expected[0]:position[mode];
+  const root=position.expected[state.diagProofRoot]||position.expected[0];
+  const branch=root?.proof?.[state.diagProofReply];
+  const chosen=mode==="before"?null:mode==="expected"?root:mode==="proof_reply"?branch:mode==="proof_mate"?branch?.mate:mode==="a_counter"?position.a.counterexample:mode==="b_counter"?position.b.counterexample:position[mode];
+  return chosen;
+}
+function diagBoard(position){
+  const chosen=diagChosen(position);
   const map=fenMap(chosen?.fen||position.fen);const move=chosen?.uci||"";
+
   const flip=position.side==="black";let html="";
   for(let i=0;i<64;i++){
     const rank=flip?Math.floor(i/8):7-Math.floor(i/8),file=flip?7-i%8:i%8,key=rank*8+file,name=sqName(key),piece=map[key];
-    html+=`<div class="diag-square ${(rank+file)%2===0?"diag-dark":"diag-light"} ${[move.slice(0,2),move.slice(2,4)].includes(name)?"diag-highlight":""}" title="${name}">${piece?`<img src="${PIECES[piece]}" alt="${escapeHTML(piece)} ${name}">`:""}</div>`;
+    html+=`<div class="diag-square ${(rank+file)%2===0?"diag-dark":"diag-light"} ${[move.slice(0,2),move.slice(2,4)].includes(name)?"diag-highlight":""}" title="${name}" aria-label="${name} ${piece||"empty"}">${piece?`<img src="${PIECES[piece]}" alt="${escapeHTML(piece)} ${name}">`:""}${i%8===0?`<span class="board-coord rank">${rank+1}</span>`:""}${i>=56?`<span class="board-coord file">${name[0]}</span>`:""}</div>`;
   }
   return html;
 }
-window.diagSelect=(i)=>{state.diagPosition=i;state.diagBoardMode="before";renderDiagResult();};
-window.diagMode=(m)=>{state.diagBoardMode=m;renderDiagResult();};
+window.diagSelect=(i)=>{state.diagPosition=i;state.diagBoardMode="before";state.diagProofRoot=0;state.diagProofReply=0;renderDiagResult();};
+window.diagMode=m=>{state.diagBoardMode=m;renderDiagResult();if(m.endsWith("_counter"))document.querySelector(".diag-board")?.scrollIntoView({block:"center"});};
+window.diagProofRoot=i=>{state.diagProofRoot=i;state.diagProofReply=0;state.diagBoardMode="expected";renderDiagResult();};
+window.diagProofReply=i=>{state.diagProofReply=i;state.diagBoardMode="proof_reply";renderDiagResult();};
+function diagProofHTML(p){
+  const root=p.expected[state.diagProofRoot]||p.expected[0],branches=root?.proof;
+  if(!branches?.length)return "";
+  const chosen=branches[state.diagProofReply]||branches[0];
+  return `<div class="diag-proof"><div class="eyebrow">EXACT FORCED-MATE PROOF</div><p>${branches.length} legal replies after ${escapeHTML(root.san)}. Each has a verified mating continuation.</p><label for="diag-proof-root">Accepted first move</label><select id="diag-proof-root" onchange="diagProofRoot(Number(this.value))">${p.expected.map((m,i)=>`<option value="${i}" ${i===state.diagProofRoot?"selected":""}>${escapeHTML(m.san)}</option>`).join("")}</select><label for="diag-proof-reply">Defending reply and verified mate</label><select id="diag-proof-reply" onchange="diagProofReply(Number(this.value))">${branches.map((b,i)=>`<option value="${i}" ${i===state.diagProofReply?"selected":""}>${escapeHTML(b.san)} then ${escapeHTML(b.mate.san)}</option>`).join("")}</select><div class="diag-proof-line"><button class="${state.diagBoardMode==="expected"?"primary":"ghost"}" onclick="diagMode('expected')">${escapeHTML(root.san)}</button><span>→</span><button class="${state.diagBoardMode==="proof_reply"?"primary":"ghost"}" onclick="diagMode('proof_reply')">${escapeHTML(chosen.san)}</button><span>→</span><button class="${state.diagBoardMode==="proof_mate"?"primary":"ghost"}" onclick="diagMode('proof_mate')">${escapeHTML(chosen.mate.san)}</button></div></div>`;
+}
 function renderDiagResult(){
   const r=state.diagRun,s=r.summary,p=r.positions[state.diagPosition],running=["queued","running"].includes(r.status);
   const motifs=Array.from(new Set(r.positions.map(x=>x.motif)));
   const label=m=>r.positions.find(x=>x.motif===m)?.title||m;
-  const evidence=p?`<div class="diag-evidence"><div><h3>${escapeHTML(p.title)} · ${escapeHTML(p.side)} to move</h3><div class="diag-board" aria-label="Position replay">${diagBoard(p)}</div><div class="diag-controls">${[["before","Original"],["a","Model A"],["b","Model B"],["expected","Verified mate"]].map(([m,t])=>`<button class="${state.diagBoardMode===m?"primary":"ghost"}" onclick="diagMode('${m}')" ${m==="a"||m==="b"?(!p[m].fen?"disabled":""):""}>${t}</button>`).join("")}</div></div><div class="diag-detail"><span class="eyebrow">REPLAYABLE EVIDENCE</span><h2>${escapeHTML(p.id)}</h2><p>Accepted mates: <strong>${p.expected.map(x=>escapeHTML(x.san)).join(", ")}</strong></p>
-    ${["a","b"].map(k=>`<article class="diag-outcome"><strong>${k.toUpperCase()} · ${escapeHTML(diagStatus(p[k].status))}</strong><p>${escapeHTML(p[k].san||p[k].uci||p[k].error||"No move")}</p><small>${p[k].elapsed_ms==null?"—":Math.round(p[k].elapsed_ms)+" ms"}</small></article>`).join("")}
+  const evidence=p?`<div class="diag-evidence"><div><h3>${escapeHTML(p.title)} · ${escapeHTML(p.side)} to move</h3><div class="diag-board" role="group" aria-label="Position replay">${diagBoard(p)}</div><p class="diag-view-caption" aria-live="polite">${diagChosen(p)?escapeHTML(diagChosen(p).san||"Selected move"):"Initial position"}</p><div class="diag-controls">${[["before","Original"],["a","Model A"],["b","Model B"],["expected",r.suite==="mate-in-one-v1"?"Verified mate":"Accepted move"]].map(([m,t])=>`<button class="${state.diagBoardMode===m?"primary":"ghost"}" onclick="diagMode('${m}')" ${m==="a"||m==="b"?(!p[m].fen?"disabled":""):""}>${t}</button>`).join("")}</div>${diagProofHTML(p)}</div><div class="diag-detail"><span class="eyebrow">REPLAYABLE EVIDENCE</span><h2>${escapeHTML(p.id)}</h2><p>${escapeHTML(p.objective||"Deliver immediate checkmate.")}</p><p>Accepted moves: <strong>${p.expected.map(x=>escapeHTML(x.san)).join(", ")}</strong></p>
+    ${["a","b"].map(k=>`<article class="diag-outcome"><strong>${k.toUpperCase()} · ${escapeHTML(diagStatus(p[k].status))}</strong><p>${escapeHTML(p[k].san||p[k].uci||p[k].error||"No move")}</p><small>${p[k].elapsed_ms==null?"—":Math.round(p[k].elapsed_ms)+" ms"}</small>${p[k].explanation?`<p class="quiet">${escapeHTML(p[k].explanation)}</p>`:""}${p[k].counterexample?`<button class="ghost" onclick="diagMode('${k}_counter')">Inspect reply: ${escapeHTML(p[k].counterexample.san)}</button>`:""}</article>`).join("")}
     <p class="quiet">FEN</p><code>${escapeHTML(p.fen)}</code>
-    ${[p.a,p.b].some(x=>x.status==="missed")?'<p class="benchmark-method">A legal move missed a verified mate. Re-run this motif with more search; inspect policy or search behavior before attributing the miss to model weights.</p>':""}
+    ${[p.a,p.b].some(x=>x.status==="missed")?'<p class="benchmark-method">A legal move failed the exact objective. Re-run this motif with more search; inspect policy or search behavior before attributing the miss to model weights.</p>':""}
     ${[p.a,p.b].some(x=>["illegal","error"].includes(x.status))?'<p class="benchmark-method">Investigate move encoding, legal masking or engine configuration before drawing a strength conclusion.</p>':""}
    </div></div>`:"";
   app.innerHTML=nav()+`<main class="research-shell">

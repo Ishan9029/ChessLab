@@ -24,7 +24,7 @@ from core.config import TIME_CONTROLS, find_stockfish, list_models  # noqa: E402
 from core.engine.base import EngineUnavailable  # noqa: E402
 from server import db  # noqa: E402
 from server.benchmarks import BenchmarkBusy, BenchmarkManager, BenchmarkRequest, replay_frames, paired_evidence  # noqa: E402
-from server.diagnostics import DiagnosticManager, DiagnosticRequest, positions, SUITE_ID  # noqa: E402
+from server.diagnostics import DiagnosticManager, DiagnosticRequest, positions, SUITE_ID, suite_catalog  # noqa: E402
 from server.training_studio import Workflow, STAGES as TRAINING_STAGES, PRESETS as TRAINING_PRESETS, validate_workflow, export_notebook  # noqa: E402
 from server.graph_studio import Graph, GraphStore, analyze as analyze_graph, templates as graph_templates, OPERATORS  # noqa: E402
 from server.studio import Design, DesignStore, inspect_design, TEMPLATES  # noqa: E402
@@ -254,7 +254,7 @@ def benchmark_game_replay(run_id: str, game_number: int):
 
 @app.get("/api/diagnostics")
 def diagnostic_list():
-    return {"runs":diagnostics.list(),"active":diagnostics.active,"suite":SUITE_ID,"positions":len(positions())}
+    return {"runs":diagnostics.list(),"active":diagnostics.active,"suite":SUITE_ID,"positions":len(positions()),"suites":suite_catalog()}
 
 
 @app.post("/api/diagnostics", status_code=202)
