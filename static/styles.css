@@ -811,3 +811,16 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .training-stage-main .dataset-linked-chip{color:#aad8d2;font-weight:650;margin-top:4px}
 @media(max-width:700px){.training-dataset-transfer{padding:14px}.training-dataset-transfer .section-heading{flex-wrap:wrap}.training-dataset-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.training-dataset-target{grid-template-columns:1fr}.training-dataset-transfer #training-dataset-apply{width:100%}}
 #training-dataset-review,#training-dataset-bound{scroll-margin-top:100px}
+
+.dataset-tabs{margin:0 0 16px}
+.hub-source-fields{display:grid;gap:10px;margin:14px 0}
+.hub-source-fields .graph-field{min-width:0}
+.hub-source-fields .graph-field span{display:block;margin-bottom:6px;font-size:12px;color:#c6d6e8}
+.hub-source-fields .graph-field input,.hub-source-fields .graph-field select{width:100%;min-width:0;min-height:42px;padding:8px 10px;background:#15263b;border:1px solid #49637e;border-radius:8px;color:#eef4fb;font-size:14px}
+.hub-source-fields p{margin:0}
+#hub-link,#hub-inspect{width:100%;min-height:43px;margin:4px 0 10px}
+#training-hub-review,#training-hub-bound{scroll-margin-top:100px}
+
+.hub-mapping{padding:12px;border:1px solid #48627c;border-radius:10px;background:#102034;min-width:0}
+.hub-mapping summary{font-size:13px;font-weight:650;cursor:pointer;color:#cfe1f2;line-height:1.6}
+.hub-mapping[open] summary{margin-bottom:8px}
