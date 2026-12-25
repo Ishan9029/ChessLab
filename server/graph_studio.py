@@ -33,37 +33,37 @@ def op(label, group, inputs, description, **fields):
 
 
 OPERATORS = {
-    "input":op("Input tensor","Sources",0,"Shape excluding batch. Choose any board planes, feature vector or token sequence.",shape=dims("Shape",[19,8,8])),
-    "conv2d":op("Conv 2D","Spatial",1,"NCHW convolution, square kernel, stride and zero padding.",channels=integer("Output channels",64,1,2048),kernel=integer("Kernel",3,1,15),stride=integer("Stride",1,1,8),padding=integer("Padding",1,0,14),bias=flag("Bias",False)),
-    "residual":op("Residual tower","Spatial",1,"Repeat two same-width 3×3 bias-free convs, affine BatchNorm, ReLU and identity skip.",blocks=integer("Blocks",4,1,64)),
-    "se":op("Squeeze/excitation","Spatial",1,"Global-average channel gating, two dense layers with biases, sigmoid and channel scaling.",hidden=integer("Bottleneck channels",16,1,2048)),
-    "maxpool":op("Max pool","Spatial",1,"Reduce spatial sizes using a square window.",kernel=integer("Kernel",2,1,15),stride=integer("Stride",2,1,8),padding=integer("Padding",0,0,7)),
-    "avgpool":op("Average pool","Spatial",1,"Average over a square window.",kernel=integer("Kernel",2,1,15),stride=integer("Stride",2,1,8),padding=integer("Padding",0,0,7)),
-    "global_avg":op("Global spatial mean","Spatial",1,"Average an entire feature map to a channel vector."),
+    "input":op("Model input","Sources",0,"Define the numbers coming into the model: board features, a flat vector or a sequence. The batch dimension is not included.",shape=dims("Shape",[19,8,8])),
+    "conv2d":op("2D convolution","Spatial",1,"Learn patterns on a board grid using filters. Channels are feature maps; kernel, stride and padding control how filters move across the board.",channels=integer("Output channels",64,1,2048),kernel=integer("Kernel",3,1,15),stride=integer("Stride",1,1,8),padding=integer("Padding",1,0,14),bias=flag("Bias",False)),
+    "residual":op("Residual blocks","Spatial",1,"Stack convolution blocks with skip connections, allowing deep networks to pass earlier features forward.",blocks=integer("Blocks",4,1,64)),
+    "se":op("Channel attention (SE)","Spatial",1,"Learn how much to emphasize each feature map using squeeze-and-excitation weighting.",hidden=integer("Bottleneck channels",16,1,2048)),
+    "maxpool":op("Max pooling","Spatial",1,"Shrink feature maps by keeping the largest response in each window.",kernel=integer("Kernel",2,1,15),stride=integer("Stride",2,1,8),padding=integer("Padding",0,0,7)),
+    "avgpool":op("Average pooling","Spatial",1,"Shrink feature maps by averaging each window.",kernel=integer("Kernel",2,1,15),stride=integer("Stride",2,1,8),padding=integer("Padding",0,0,7)),
+    "global_avg":op("Global average pooling","Spatial",1,"Average each entire feature map into one number per channel."),
     "embedding":op("Embedding","Sequence",1,"Maps integer token indices [tokens] to learned [tokens,features]. Requires a compatible integer input adapter.",vocab=integer("Vocabulary",256,2,65536),features=integer("Embedding width",128,1,2048)),
-    "dense":op("Linear / dense","Core",1,"Linear projection of the final tensor dimension.",units=integer("Output features",256,1,65536),bias=flag("Bias")),
+    "dense":op("Dense (fully connected)","Core",1,"Combine input features with learned weights to produce the chosen number of output features.",units=integer("Output features",256,1,65536),bias=flag("Bias")),
     "flatten":op("Flatten","Core",1,"Flatten all nonbatch axes into a vector."),
     "reshape":op("Reshape","Core",1,"Change shape without changing the number of elements.",shape=dims("Target shape",[64,19])),
     "transpose":op("Swap axes","Core",1,"Exchange two nonbatch axes.",axis_a=integer("First axis",0,0,3),axis_b=integer("Second axis",1,0,3)),
     "dropout":op("Dropout","Core",1,"Training-time random masking; no trainable parameters.",percent=integer("Drop percentage",10,0,95)),
-    "relu":op("ReLU","Activation",1,"Rectified linear activation."),
-    "gelu":op("GELU","Activation",1,"Gaussian error linear unit."),
+    "relu":op("ReLU","Activation",1,"Rectified linear unit: keeps positive values, replaces negative values with zero."),
+    "gelu":op("GELU","Activation",1,"A smooth nonlinear activation commonly used in transformers."),
     "tanh":op("Tanh","Activation",1,"Smooth activation in [-1,1]."),
     "sigmoid":op("Sigmoid","Activation",1,"Logistic activation in [0,1]."),
-    "softmax":op("Softmax","Activation",1,"Normalize selected axis. Legal move masking is a separate adapter.",axis=integer("Axis",0,0,3)),
+    "softmax":op("Softmax","Activation",1,"Convert scores along a chosen dimension into probabilities. Legal chess moves still require a separate mask.",axis=integer("Axis",0,0,3)),
     "batchnorm2d":op("BatchNorm 2D","Normalization",1,"Affine normalization of channels in [C,H,W]."),
     "layernorm":op("LayerNorm","Normalization",1,"Affine normalization over the final dimension."),
     "add":op("Add / skip merge","Connections","many","Elementwise sum of two or more identical shapes."),
     "multiply":op("Multiply / gates","Connections","many","Elementwise multiplication with standard trailing-axis broadcasting."),
     "concat":op("Concatenate","Connections","many","Join tensors on the selected axis; order follows connections.",axis=integer("Axis",0,0,3)),
-    "attention":op("Self-attention","Sequence",1,"Multi-head self-attention on [tokens, features], Q/K/V/out projections with biases.",heads=integer("Heads",8,1,64)),
-    "transformer":op("Transformer encoder","Sequence",1,"Self-attention, two biased feedforward layers, two affine LayerNorms.",heads=integer("Heads",8,1,64),ff=integer("Feedforward width",512,1,8192),layers=integer("Encoder layers",4,1,64)),
-    "rnn":op("RNN","Sequence",1,"Unidirectional tanh RNN over [tokens, features]; returns the full output sequence.",hidden=integer("Hidden size",128,1,2048),layers=integer("Layers",1,1,8)),
-    "gru":op("GRU","Sequence",1,"Unidirectional GRU, full output sequence.",hidden=integer("Hidden size",128,1,2048),layers=integer("Layers",1,1,8)),
-    "lstm":op("LSTM","Sequence",1,"Unidirectional LSTM, full output sequence.",hidden=integer("Hidden size",128,1,2048),layers=integer("Layers",1,1,8)),
+    "attention":op("Self-attention","Sequence",1,"Let board squares or sequence elements learn relationships with other elements using multiple attention heads.",heads=integer("Heads",8,1,64)),
+    "transformer":op("Transformer encoder","Sequence",1,"Combine attention and feedforward layers to learn relationships across board tokens or history.",heads=integer("Heads",8,1,64),ff=integer("Feedforward width",512,1,8192),layers=integer("Encoder layers",4,1,64)),
+    "rnn":op("Simple recurrent network (RNN)","Sequence",1,"Process a sequence in order and carry a hidden state between steps.",hidden=integer("Hidden size",128,1,2048),layers=integer("Layers",1,1,8)),
+    "gru":op("Gated recurrent unit (GRU)","Sequence",1,"Process ordered sequences with learned gates that control retained information.",hidden=integer("Hidden size",128,1,2048),layers=integer("Layers",1,1,8)),
+    "lstm":op("Long short-term memory (LSTM)","Sequence",1,"Use memory cells and gates to learn longer-range sequence dependencies.",hidden=integer("Hidden size",128,1,2048),layers=integer("Layers",1,1,8)),
     "token_mean":op("Mean over tokens","Sequence",1,"Reduce [tokens,features] to a feature vector."),
     "last_token":op("Last token","Sequence",1,"Return the final sequence step."),
-    "output":op("Output","Heads",1,"Expose any tensor as a named output. An adapter is needed to interpret it in chess.",role=choice("Output purpose","custom",["custom","policy","value","wdl","material","moves_left","embedding"])),
+    "output":op("Model output","Heads",1,"Choose what the model predicts: move scores, position value, win/draw/loss, or another output. A chess adapter interprets it.",role=choice("Output purpose","custom",["custom","policy","value","wdl","material","moves_left","embedding"])),
 }
 
 
@@ -262,27 +262,27 @@ def residual_template(name,planes,channels,blocks,policy,wdl=False,se=False):
 
 def templates():
     # Educational and editable starting graphs, not claimed checkpoint replicas.
-    sonox=residual_template("SONOX-style editable",19,128,10,4672)
+    sonox=residual_template("SONOX-inspired chess network",19,128,10,4672)
     sonox.nodes += [n("material","dense",["act"],units=1),n("mout","output",["material"],role="material")]
-    transformer=Graph(name="Chess transformer",nodes=[n("tokens","input",shape=[64,32]),n("project","dense",["tokens"],units=128),
+    transformer=Graph(name="Attention-based chess model",nodes=[n("tokens","input",shape=[64,32]),n("project","dense",["tokens"],units=128),
         n("encoder","transformer",["project"],heads=8,ff=512,layers=6),n("aggregate","token_mean",["encoder"]),
         n("policy","dense",["aggregate"],units=1858),n("policy_out","output",["policy"],role="policy"),
         n("value","dense",["aggregate"],units=3),n("value_out","output",["value"],role="wdl")])
-    nnue=Graph(name="NNUE-style dense evaluator",nodes=[n("features","input",shape=[768]),n("dense1","dense",["features"],units=256),
+    nnue=Graph(name="Compact position evaluator",nodes=[n("features","input",shape=[768]),n("dense1","dense",["features"],units=256),
         n("relu1","relu",["dense1"]),n("dense2","dense",["relu1"],units=32),n("relu2","relu",["dense2"]),
         n("score","dense",["relu2"],units=1),n("value","output",["score"],role="value")])
-    lstm=Graph(name="Recurrent sequence experiment",nodes=[n("history","input",shape=[16,128]),n("lstm","lstm",["history"],hidden=128,layers=2),
+    lstm=Graph(name="Move-history model",nodes=[n("history","input",shape=[16,128]),n("lstm","lstm",["history"],hidden=128,layers=2),
         n("last","last_token",["lstm"]),n("out","dense",["last"],units=4672),n("policy","output",["out"],role="policy")])
     rows=[
-      ("blank","Start from scratch","Empty graph. No architecture constraints beyond supported shapes/operators.",None,Graph(name="New architecture",nodes=[])),
-      ("sonox","SONOX-style ResNet","Local-family-inspired editable graph, not the fixed exact SONOX designer.",None,sonox),
-      ("alphazero","AlphaZero-style policy/value","Residual dual-head concept; educational example, not a DeepMind checkpoint.","https://deepmind.google/research/alphazero-and-muzero/",residual_template("AlphaZero-style",119,128,10,4672)),
-      ("lc0","Lc0-style residual/WDL","112-plane input, simplified residual + squeeze/excitation and dual heads; not exact Lc0 topology.","https://lczero.org/dev/old/nn/",residual_template("Lc0-style",112,128,10,1858,True,True)),
-      ("transformer","Chessformer-style transformer","Generic token encoder inspired by modern chess transformers, not exact Maia-3.","https://github.com/CSSLab/maia3",transformer),
-      ("nnue","NNUE-style evaluator","Dense evaluator concept only: no Stockfish feature indexing, incremental accumulator or quantization.","https://stockfishchess.org/blog/2020/introducing-nnue-evaluation/",nnue),
-      ("recurrent","Sequence / LSTM explorer","Original experimental sequence architecture; no specific existing checkpoint.",None,lstm),
+      ("blank","Start from scratch","Build an empty architecture from individual neural network layers.","No prebuilt design",None,Graph(name="New architecture",nodes=[])),
+      ("sonox","SONOX-inspired chess network","Predict promising moves and estimate how favorable a position is. An editable design inspired by ChessLab’s own model, not identical to its fixed architecture.","SONOX: residual convolutional network, move and position-value outputs",None,sonox),
+      ("alphazero","Move and position predictor","Predict which move to play and how good the position is using a deep network with skip connections. Educational example, not an original trained AlphaZero model.","AlphaZero-inspired residual policy/value network","https://deepmind.google/research/alphazero-and-muzero/",residual_template("Move and position predictor",119,128,10,4672)),
+      ("lc0","Win, draw or loss predictor","Predict promising moves and the chances of winning, drawing or losing. Uses a simplified board-feature representation with attention to useful features; not the exact Leela network.","Leela Chess Zero-inspired residual network with win/draw/loss output","https://lczero.org/dev/old/nn/",residual_template("Win, draw or loss predictor",112,128,10,1858,True,True)),
+      ("transformer","Attention-based chess model","Learn relationships between board squares using attention layers. A starting design for experimenting with chess transformers, not a replica of Maia-3.","Transformer encoder; inspired by modern chess transformer research","https://github.com/CSSLab/maia3",transformer),
+      ("nnue","Compact position evaluator","Produce a numerical position score with a small dense neural network. Explore efficient evaluation; this simplified design does not implement Stockfish's specialized features or incremental updates.","NNUE (efficiently updatable neural network) concept; not exact Stockfish NNUE","https://stockfishchess.org/blog/2020/introducing-nnue-evaluation/",nnue),
+      ("recurrent","Move-history model","Use a sequence of encoded previous positions or moves to learn temporal patterns. Experimental blueprint; a history encoder is required before training.","Long short-term memory (LSTM) recurrent network",None,lstm),
     ]
-    return [{"id":id,"title":title,"description":desc,"source":source,"graph":g.model_dump(mode="json")} for id,title,desc,source,g in rows]
+    return [{"id":id,"title":title,"description":desc,"technical_basis":basis,"source":source,"graph":g.model_dump(mode="json")} for id,title,desc,basis,source,g in rows]
 
 
 class GraphStore:

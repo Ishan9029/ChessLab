@@ -106,3 +106,6 @@ Model Studio keeps in-memory bounded past/future snapshots of the declarative gr
 
 ### Benchmark experiment lineage (v3.8)
 A source run can be copied into the form without starting games. The POST benchmark request optionally includes source_run_id referencing a saved inactive benchmark; the server derives configuration deltas against its manifest and, after actual artifact fingerprinting, records primary artifact match status. Source metadata is copied into a new immutable manifest. The original remains unchanged.
+
+### Quality, terminology and game archive (v3.9)
+APP_VERSION in static/app.js is the shared version label for navigation and Overview. Human-readable engine/checkpoint/template titles are presentation metadata only: stable engine IDs, exact filenames, graph/operator IDs and exported artifacts remain authoritative. Game history queries expose existing engine IDs in addition to prior fields; no schema migration is required. The browser reads saved PGN records without changing them. The [release quality gate](RELEASE_QA.md) applies to all future candidate releases.

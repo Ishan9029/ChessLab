@@ -1,8 +1,10 @@
 """Local headless browser smoke test; uses no real games or GPU inference."""
 import base64
 import chess
+import chess.pgn
 import json
 import os
+import re
 from pathlib import Path
 import socket
 import subprocess
@@ -40,7 +42,7 @@ def run():
     env = os.environ.copy()
     env.update(PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE="1",
                CHESSLAB_ENGINE_DIR=str(ORIGINAL / "engines"),
-               CHESSLAB_MODEL_DIR=str(ORIGINAL / "model"), CUDA_VISIBLE_DEVICES="-1")
+               CHESSLAB_MODEL_DIR=str(ORIGINAL / "model"), CUDA_VISIBLE_DEVICES="-1", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1")
     env.pop("DATABASE_URL", None)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -72,12 +74,19 @@ def run():
                                       if p["type"] == "page" and p["url"].startswith(url)])
             with connect(pages[0]["webSocketDebuggerUrl"], max_size=20_000_000) as ws:
                 seq = 0
+                runtime_errors=[]
+                qa_results=[]
+                expected_version=re.search(r'const APP_VERSION = "(\d+\.\d+)";', (ROOT/"static/app.js").read_text(encoding="utf-8")).group(1)
                 def call(method, params=None):
                     nonlocal seq
                     seq += 1
                     ws.send(json.dumps({"id": seq, "method": method, "params": params or {}}))
                     while True:
-                        event = json.loads(ws.recv(timeout=15))
+                        event = json.loads(ws.recv(timeout=30))
+                        if event.get("method")=="Runtime.exceptionThrown":
+                            runtime_errors.append(event["params"]["exceptionDetails"])
+                        if event.get("method")=="Runtime.consoleAPICalled" and event["params"].get("type")=="error":
+                            runtime_errors.append({"console_error":event["params"].get("args",[])})
                         if event.get("id") == seq:
                             if "error" in event:
                                 raise RuntimeError(event["error"])
@@ -90,22 +99,53 @@ def run():
                 def shot(name):
                     r = call("Page.captureScreenshot", {"format": "png", "captureBeyondViewport": False})
                     (output / name).write_bytes(base64.b64decode(r["data"]))
+                call("Runtime.enable")
+                def qa_view(name,selector,active=None):
+                    assert js("!!document.querySelector("+json.dumps(selector)+")"),name
+                    original=js("({w:innerWidth,h:innerHeight,y:scrollY})")
+                    for w,h,mobile in ((1440,1000,False),(1024,768,False),(768,1024,True),(390,844,True),(320,640,True)):
+                        call("Emulation.setDeviceMetricsOverride",{"width":w,"height":h,"deviceScaleFactor":1,"mobile":mobile})
+                        js("window.scrollTo(0,0)");time.sleep(.12)
+                        assert js("document.documentElement.scrollWidth<=innerWidth+1"),f"{name}: horizontal overflow at {w}px"
+                        assert js("document.querySelector('.version-tag')?.textContent")=="v"+expected_version,f"{name}: incorrect navigation version"
+                        assert js("document.querySelectorAll('h1').length")==1,f"{name}: missing or duplicate primary heading"
+                        assert js("Array.from(document.images).every(i=>!i.complete||i.naturalWidth>0)"),f"{name}: broken image"
+                        if active:
+                            assert js("document.querySelector('[aria-current=page]')?.textContent")==active,f"{name}: wrong active navigation"
+                            assert js("(()=>{const r=document.querySelector('.research-nav nav').getBoundingClientRect(),a=document.querySelector('[aria-current=page]').getBoundingClientRect();return a.left>=r.left-2&&a.right<=r.right+2})()"),f"{name}: active navigation clipped at {w}px"
+                        if name=="overview":
+                            assert js("document.querySelector('.dash-footer').textContent.includes("+json.dumps("VERSION "+expected_version)+")"),"Overview footer version mismatch"
+                        if w in (1440,390):
+                            shot(f"qa-{name}-{w}-top.png")
+                            js("window.scrollTo(0,document.documentElement.scrollHeight)");time.sleep(.1)
+                            shot(f"qa-{name}-{w}-bottom.png")
+                        qa_results.append({"screen":name,"width":w,"version":expected_version,"overflow":False})
+                    call("Emulation.setDeviceMetricsOverride",{"width":original["w"],"height":original["h"],"deviceScaleFactor":1,"mobile":original["w"]<=768})
+                    js("window.scrollTo(0,"+str(original["y"])+")")
                 wait_for(lambda: js("!!document.querySelector('.research-hero')"))
                 wait_for(lambda: js("document.getElementById('dashboard-stamp')?.textContent.startsWith('Updated')"))
                 assert js("document.querySelectorAll('.dash-indicator').length")==4
                 assert js("document.querySelector('.dash-benchmark').textContent.includes('No benchmark results yet')")
+                qa_view("overview",".research-hero","Overview")
                 shot("preview-home.png")
                 js("document.querySelector('button[onclick=\"goCatalog()\"]').click()")
                 wait_for(lambda: js("document.querySelectorAll('.model-card').length>0"))
                 print("Model library cards:", js("document.querySelectorAll('.model-card').length"))
+                qa_view("models",".model-card","Models")
+                assert js("Array.from(document.querySelectorAll('.model-card[data-model-file]')).filter(c=>c.dataset.modelFile).every(c=>!c.querySelector('h2').textContent.includes('.pt') && c.querySelector('.model-technical code').textContent===c.dataset.modelFile)")
+                assert js("Array.from(document.querySelectorAll('.catalog-group h2')).some(h=>h.textContent==='Saved chess AI models')")
+                qa_view("model-library-labelled",".catalog-grid","Models")
                 shot("preview-models.png")
-                js("Array.from(document.querySelectorAll('.model-card')).find(c=>c.querySelector('h2').textContent===" + json.dumps(models[0]) + ").querySelector('button').click()")
+                js("Array.from(document.querySelectorAll('.model-card')).find(c=>c.dataset.modelFile===" + json.dumps(models[0]) + ").querySelector('button').click()")
                 wait_for(lambda: js("!!document.getElementById('modelA')"))
                 assert js("document.getElementById('modelA').value") == models[0]
+                assert js("!document.getElementById('modelA').selectedOptions[0].textContent.includes('.pt')")
+                assert js("document.getElementById('modelA-file').textContent.includes("+json.dumps(models[0])+")")
                 js("document.getElementById('engB').value='alphazero'; document.getElementById('engB').dispatchEvent(new Event('change'))")
                 js("document.getElementById('modelB').value=" + json.dumps(models[1]) + "; document.getElementById('modelB').dispatchEvent(new Event('change'))")
                 assert js("document.getElementById('modelA').value") == models[0]
                 assert js("document.getElementById('modelB').value") == models[1]
+                qa_view("compare",".comparison-setup","Compare")
                 shot("preview-compare.png")
                 call("Emulation.setDeviceMetricsOverride", {"width":390,"height":844,"deviceScaleFactor":1,"mobile":True})
                 assert js("document.documentElement.scrollWidth <= innerWidth")
@@ -122,6 +162,7 @@ def run():
                 call("Emulation.setDeviceMetricsOverride", {"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
                 # Real pass-and-play in the isolated temporary database.
                 js("openSetup('pass_and_play'); setForm('autoRotate',false); setForm('eval',false)")
+                qa_view("local-setup",".setup")
                 js("startGame()")
                 wait_for(lambda: js("!!document.querySelector('.play-board')"))
                 time.sleep(.6)
@@ -156,6 +197,7 @@ def run():
                 js("window.clockBoard = document.querySelector('.play-board')")
                 time.sleep(.8)
                 assert js("window.clockBoard === document.querySelector('.play-board')")
+                qa_view("local-game",".play-board")
                 shot("preview-play.png")
                 # Play consecutive legal moves, castling must animate both king and rook.
                 def move(source,dest,uci):
@@ -229,18 +271,56 @@ def run():
                 call("Emulation.setDeviceMetricsOverride", {"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
                 # CPU-only human vs Stockfish.
                 js("openSetup('vs_engine'); setForm('engineId','stockfish'); setForm('level',0); setForm('side','white'); setForm('eval',false)")
+                qa_view("computer-setup",".setup")
                 js("startGame()")
                 wait_for(lambda: js("!!document.querySelector('.play-board')"))
                 time.sleep(.5)
                 mouse(12); mouse(28)
                 wait_for(lambda: js("document.querySelector('.game-side .chip').textContent.includes('2 plies')"),timeout=20)
                 assert js("document.querySelectorAll('.play-board .last').length") == 2
+                qa_view("computer-game",".play-board")
                 shot("preview-vs-cpu.png")
                 js("send({type:'resign'})")
                 wait_for(lambda: js("!!document.querySelector('.overlay')"))
                 js("goHome()")
                 wait_for(lambda: js("!!document.querySelector('.research-hero')"))
                 print("Pass-and-play + Stockfish smoke: real held mouse taps across clock updates, drag, mobile touch, animations, flip and responsive layout.")
+                # Real installed neural checkpoints in the arena, isolated CPU Instant mode.
+                js("openSetup('arena')")
+                for side,model in (("A",models[0]),("B",models[-1])):
+                    js(f"document.getElementById('eng{side}').value='alphazero';document.getElementById('eng{side}').dispatchEvent(new Event('change'))")
+                    js("document.getElementById('model"+side+"').value="+json.dumps(model)+";document.getElementById('model"+side+"').dispatchEvent(new Event('change'))")
+                    js("setForm('level"+side+"',0)")
+                js("setForm('eval',false);setForm('colors','a_white');startGame()")
+                wait_for(lambda:js("!!document.querySelector('.play-board')"),timeout=120)
+                wait_for(lambda:js("Number.parseInt(document.querySelector('.game-side .chip')?.textContent)>=2"),timeout=120)
+                assert js("document.querySelector('.game-side .err').textContent")==""
+                qa_view("neural-arena",".play-board","Compare")
+                js("send({type:'resign'})")
+                wait_for(lambda:js("!!document.querySelector('.overlay')"),timeout=60)
+                js("goHome()")
+                wait_for(lambda:js("!!document.querySelector('.research-hero')"))
+                # Archive UI and actual persisted PGN, keyboard-accessible history.
+                js("goHistory()")
+                wait_for(lambda:js("document.querySelectorAll('.history-card').length>=3"))
+                qa_view("history",".history-card","History")
+                js("document.querySelector('[data-history-id]').click()")
+                wait_for(lambda:js("!!document.querySelector('.history-pgn')"))
+                pgn=js("document.querySelector('.history-pgn').textContent")
+                parsed=chess.pgn.read_game(__import__('io').StringIO(pgn))
+                assert parsed and not parsed.errors and len(list(parsed.mainline_moves()))>=2
+                qa_view("history-pgn",".history-pgn","History")
+                archive_downloads=Path(temp)/"archive-downloads";archive_downloads.mkdir()
+                call("Browser.setDownloadBehavior",{"behavior":"allow","downloadPath":str(archive_downloads)})
+                js("document.getElementById('download-pgn').click()")
+                archived_file=wait_for(lambda:next(iter(archive_downloads.glob("*.pgn")),None),timeout=20)
+                assert archived_file.read_text(encoding="utf-8").replace("\r\n","\n")==pgn
+                js("document.getElementById('copy-pgn').click()")
+                wait_for(lambda:js("document.getElementById('history-copy-status').textContent.length>0"))
+                js("goHome()")
+                wait_for(lambda:js("!!document.querySelector('.research-hero')"))
+                print("Real CPU neural arena and completed archive PGN checked.")
+
                 js("document.querySelector('button[onclick=\"goBenchmarks()\"]').click()")
                 wait_for(lambda: js("!!document.getElementById('benchEngA')"))
                 for side in ("A","B"):
@@ -253,6 +333,7 @@ def run():
                 assert js("document.querySelector('.opening-plan-grid').textContent.includes('Sicilian Defense')")
                 js("document.getElementById('benchGames').value='2';document.getElementById('benchGames').dispatchEvent(new Event('change'))")
                 assert js("document.querySelectorAll('.opening-plan-grid article').length")==1
+                qa_view("benchmark-setup",".benchmark-config","Benchmarks")
                 shot("preview-benchmarks.png")
                 js("document.querySelector('button[onclick=\"startBenchmark()\"]').click()")
                 wait_for(lambda: js("!!document.querySelector('.spectator-section .board')"),timeout=20)
@@ -299,7 +380,9 @@ def run():
                 assert js("document.getElementById('brSlider').value")=="0"
                 assert js("document.querySelector('.pair-evidence').textContent.includes('Fully scored pairs')")
                 js("document.querySelector('.benchmark-replay').scrollIntoView()")
+                qa_view("benchmark-replay",".benchmark-replay","Benchmarks")
                 shot("preview-benchmark-replay.png")
+                qa_view("benchmark-result",".benchmark-result","Benchmarks")
                 shot("preview-benchmark-results.png")
                 call("Emulation.setDeviceMetricsOverride", {"width":390,"height":844,"deviceScaleFactor":1,"mobile":True})
                 assert js("document.documentElement.scrollWidth <= innerWidth")
@@ -336,6 +419,7 @@ def run():
                 wait_for(lambda:js("document.querySelector('.reuse-panel')?.textContent.includes('Compared with source run')"))
                 assert js("document.querySelector('.reuse-panel').textContent.includes('Identical primary SHA-256')")
                 js("document.querySelector('.reuse-panel').scrollIntoView({block:'center'})")
+                qa_view("benchmark-lineage",".reuse-panel","Benchmarks")
                 shot("preview-benchmark-lineage.png")
                 call("Emulation.setDeviceMetricsOverride", {"width":390,"height":844,"deviceScaleFactor":1,"mobile":True})
                 assert js("document.documentElement.scrollWidth<=innerWidth")
@@ -347,6 +431,7 @@ def run():
                 for side in ("A","B"):
                     js(f"document.getElementById('benchEng{side}').value='stockfish'; document.getElementById('benchEng{side}').dispatchEvent(new Event('change'))")
                     js(f"document.getElementById('benchLevel{side}').value='0'; document.getElementById('benchLevel{side}').dispatchEvent(new Event('change'))")
+                qa_view("diagnostic-setup",".diag-suite","Diagnostics")
                 shot("preview-diagnostics.png")
                 js("document.querySelector('button[onclick=\"startDiagnostic()\"]').click()")
                 def diagnostic_finished():
@@ -365,6 +450,7 @@ def run():
                 assert js("document.querySelectorAll('.diag-highlight').length")==2
                 js("document.querySelector('button[onclick=\"diagSelect(1)\"]').click()")
                 assert js("document.querySelector('.diag-evidence h3').textContent.includes('black')")
+                qa_view("diagnostic-result",".diag-evidence","Diagnostics")
                 shot("preview-diagnostic-results.png")
                 js("document.querySelector(\".diag-evidence\").scrollIntoView({block:\"center\"})")
                 shot("preview-diagnostic-replay.png")
@@ -394,6 +480,7 @@ def run():
                     wait_for(lambda:js("document.querySelector('.diag-progress strong')?.textContent==='6 / 6 positions'"))
                     if suite=="mate-in-two-v1":
                         assert js("!!document.querySelector('.diag-proof')")
+                        qa_view("diagnostic-proof",".diag-proof","Diagnostics")
                         js("diagMode('proof_mate')")
                         assert js("document.querySelectorAll('.diag-highlight').length")==2
                         final=chess.Board(result["positions"][0]["expected"][0]["proof"][0]["mate"]["fen"])
@@ -539,17 +626,17 @@ def run():
                 assert json.loads(get(url+"/api/graph/designs/"+saved["id"]))==saved
                 js("document.querySelector('.graph-edit-history').scrollIntoView({block:'center'})")
                 shot("preview-graph-undo.png")
-                js("window.scrollTo(0,0)");shot("preview-graph-custom.png")
+                js("window.scrollTo(0,0)");qa_view("graph-studio",".graph-workspace","Studio");shot("preview-graph-custom.png")
                 js("document.querySelector('.graph-workspace').scrollIntoView({block:'start'})");shot("preview-graph-canvas.png")
                 # Template graph and source references: change the architecture, not execution.
                 js("document.getElementById('graph-template').value='transformer';document.getElementById('graph-template').dispatchEvent(new Event('change'))")
-                wait_for(lambda:js("document.getElementById('graph-valid').textContent==='Valid graph' && document.querySelector('.graph-templates strong').textContent.includes('Chessformer')"))
+                wait_for(lambda:js("document.getElementById('graph-valid').textContent==='Valid graph' && document.querySelector('.graph-templates strong').textContent.includes('Attention-based chess model')"))
                 assert js("Array.from(document.querySelectorAll('.graph-card strong')).some(n=>n.textContent==='Transformer encoder')")
                 assert js("document.getElementById('graph-undo').disabled && document.getElementById('graph-redo').disabled")
                 js("document.getElementById('graph-save-top').click()")
                 wait_for(lambda:js("document.querySelector('.graph-saved')?.textContent.includes('revision 1') && document.querySelectorAll('.graph-versions .studio-saved-card').length===3"))
                 js("document.getElementById('graph-template').value='nnue';document.getElementById('graph-template').dispatchEvent(new Event('change'))")
-                wait_for(lambda:js("document.getElementById('graph-valid').textContent==='Valid graph' && document.querySelector('.graph-templates strong').textContent.includes('NNUE')"))
+                wait_for(lambda:js("document.getElementById('graph-valid').textContent==='Valid graph' && document.querySelector('.graph-templates strong').textContent.includes('Compact position evaluator')"))
                 js("document.getElementById('graph-save-top').click()")
                 wait_for(lambda:js("document.querySelectorAll('.graph-versions .studio-saved-card').length===4"))
                 for w,h,mobile in ((1366,768,False),(768,1024,True),(390,844,True),(320,640,True)):
@@ -592,6 +679,7 @@ def run():
                 js("document.querySelector('[data-studio-node=\"policy\"]').click()")
                 assert js("document.querySelector('.studio-explain h3').textContent")== "POLICY HEAD"
                 js("window.scrollTo(0,0)")
+                qa_view("exact-sonox",".studio-workspace","Studio")
                 shot("preview-studio.png")
                 js("document.querySelector('.studio-workspace').scrollIntoView({block:'start'})")
                 shot("preview-studio-graph.png")
@@ -629,7 +717,7 @@ def run():
                 wait_for(lambda:js("document.getElementById('training-valid').textContent==='Ready to export'"))
                 js("document.querySelectorAll('[data-training-id]')[2].querySelector('.training-stage-controls button').click()")
                 wait_for(lambda:js("document.getElementById('training-valid').textContent==='Ready to export'"))
-                js("window.scrollTo(0,0)");shot("preview-training-workflow.png")
+                js("window.scrollTo(0,0)");qa_view("training-workflow",".training-shell","Training");shot("preview-training-workflow.png")
                 js("document.querySelector('.training-workspace').scrollIntoView({block:'start'})");shot("preview-training-flow.png")
                 downloads=Path(temp)/"downloads";downloads.mkdir()
                 call("Browser.setDownloadBehavior",{"behavior":"allow","downloadPath":str(downloads)})
@@ -671,6 +759,7 @@ def run():
                 assert edited["cells"][0]["metadata"]["arbitrary"] and edited["cells"][0]["source"]=="print('edited but not executed')"
                 assert edited["cells"][0]["execution_count"] is None and edited["cells"][0]["outputs"]==[]
                 assert edited["cells"][1]["metadata"]["tag"]=="keep" and edited["cells"][2]["source"]==["keep raw"]
+                qa_view("notebook-editor",".training-shell","Training")
                 shot("preview-notebook-editor.png")
                 for tab in (0,1):
                     js(f"document.querySelectorAll('.training-tabs button')[{tab}].click()")
@@ -688,7 +777,7 @@ def run():
                 expected_bench_text=("No scored outcomes" if not benchmark_summary["completed"] else f"A score {benchmark_summary['a_score']*100:.1f}% on scored outcomes")
                 assert js("document.querySelector('.dash-benchmark').textContent.includes("+json.dumps(expected_bench_text)+")"),"Dashboard must match actual scored games"
                 assert js("document.querySelector('.dash-benchmark').textContent.includes("+json.dumps("Excluded "+str(benchmark_summary["truncated"]+benchmark_summary["errors"]+benchmark_summary["cancelled"]))+")")
-                assert js("document.querySelector('.dash-diagnostic').textContent.includes('defend-mate-v1')")
+                assert js("document.querySelector('.dash-diagnostic').textContent.includes('Avoid immediate checkmate')")
                 assert js("document.querySelector('.dash-diagnostic').textContent.includes("+json.dumps(str(result["summary"]["a"]["solved"])+" / 6")+")")
                 assert js("document.querySelector('.dash-designs').textContent.includes('Revision')")
                 assert js("document.querySelectorAll('.dash-history-row').length")>=1
@@ -707,6 +796,10 @@ def run():
                 assert js("parseFloat(getComputedStyle(document.querySelector('.graph-edge-trace')).animationDuration)<=.001")
                 call("Emulation.setEmulatedMedia",{"features":[]})
                 print("Design-system smoke: real dashboard records, active navigation, selected graph trace and reduced-motion preference.")
+                # Final release-wide checks: do not ignore browser runtime exceptions.
+                assert not runtime_errors, runtime_errors
+                (output/"release-qa.json").write_text(json.dumps({"version":expected_version,"screens":qa_results,"runtime_errors":runtime_errors},indent=2),encoding="utf-8")
+                print("Release QA:",len(qa_results),"screen/width checks with matching version labels; no uncaught runtime errors.")
 
         finally:
             if browser is not None:

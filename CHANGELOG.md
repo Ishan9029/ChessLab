@@ -23,6 +23,7 @@ Versions identify **usable, locally verified milestones**. Minor releases (1.1 â
 | 3.6 | v3.6 | Versioned mixed opening plans with paired starts and book-aware replay |
 | 3.7 | v3.7 | Reversible architecture editing with undo/redo and immutable revision handling |
 | 3.8 | v3.8 | Follow-up benchmark configurations, experiment lineage and primary artifact comparison |
+| 3.9 | v3.9 | Quality release: unified version label, understandable model and Studio names, mobile navigation and game history polish; comprehensive QA gate |
 
 For implementation rationale, test evidence and limitations see [Development journal](docs/DEVELOPMENT_JOURNAL.md). For components, data flow and how to contribute safely see [Architecture and contributor guide](docs/ARCHITECTURE.md).
 

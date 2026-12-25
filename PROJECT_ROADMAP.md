@@ -6,7 +6,7 @@ A browser-based laboratory for chess-engine researchers: compare models, underst
 ## Working agreement
 - The current `chesslab` checkout on main is the known-good app. The separate `chesslab-dev` development worktree is the experimental website; never overwrite main during development.
 - Use small, reversible local commits. No remote, publishing, paid compute, dependency upgrades, new training runs, or changes to model weights/engine binaries/user history without an explicit decision.
-- Regression tests and a real browser smoke test before recommending a release. Tests and dev sessions must use independent data. Record exactly what passed.
+- Every release must pass the [full quality gate](docs/RELEASE_QA.md): all new and existing workflows, five viewport widths, visual review, clear language, version labels and legacy record compatibility, using independent test data. Fix failures before the next iteration; record exactly what passed and remaining limitations.
 - No fake benchmark numbers, mock dashboards presented as real, or Elo claims from insufficient games.
 - Baseline (24 December 2026): existing eight tests passed; Stockfish 19 returned a legal move; SONOX iteration 18 loaded on CUDA and returned a legal move in Fast MCTS. Source baseline commit: 63843af. No real games altered.
 
