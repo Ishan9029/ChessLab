@@ -108,3 +108,16 @@ def test_training_api(tmp_path,monkeypatch):
     book=c.post("/api/training/notebook",json=w.model_dump(mode="json"))
     assert book.status_code==200 and book.json()["nbformat"]==4
     w.stages=[];assert c.post("/api/training/notebook",json=w.model_dump(mode="json")).status_code==422
+
+
+def test_export_normalizes_windows_copy_as_path():
+    path=r"C:\Users\Example User\Downloads\chesslab-cleaned.pgn"
+    spec=workflow().model_dump()
+    spec["stages"][0]["params"]["pgn_path"]='"'+path+'"'
+    w=Workflow.model_validate(spec)
+    assert w.stages[0].params["pgn_path"]==path
+    book=export_notebook(w)
+    assert book["metadata"]["chesslab_training"]["workflow"]["stages"][0]["params"]["pgn_path"]==path
+    tree=ast.parse("".join(book["cells"][1]["source"]))
+    config=next(n.value for n in tree.body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=="CONFIG" for t in n.targets))
+    assert json.loads(ast.literal_eval(config.args[0]))["stages"][0]["params"]["pgn_path"]==path

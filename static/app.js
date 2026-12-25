@@ -43,7 +43,7 @@ const state = {
     colors: "a_white",
   },
   pendingArchiveSource:null,pendingHubSource:null,pendingTrainingDataset:null,datasetTransferTarget:"",trainingSpec:null,trainingCatalog:null,trainingValidation:null,trainingTab:"workflow",trainingSelected:null,trainingBusy:false,trainingExporting:false,trainingEpoch:0,trainingError:"",trainingMessage:"",notebook:null,notebookIndex:0,notebookName:"",notebookImporting:false,notebookImportEpoch:0,
-  graphViewportZoom:1, graphSpec:null,graphOps:{},graphTemplates:[],graphLibrary:[],graphAnalysis:null,graphSelected:null,graphConnect:null,graphSaved:null,graphParent:null,graphTemplate:"blank",graphBusy:false,graphSaving:false,graphEpoch:0,graphError:"",
+  graphViewportZoom:1,graphFullscreen:false,graphFullLibrary:true,graphFullInspector:true, graphSpec:null,graphOps:{},graphTemplates:[],graphLibrary:[],graphAnalysis:null,graphSelected:null,graphConnect:null,graphSaved:null,graphParent:null,graphTemplate:"blank",graphBusy:false,graphSaving:false,graphEpoch:0,graphError:"",
   studioDesign:{name:"SONOX Small",channels:128,blocks:10,parent_id:null}, studioTemplates:[], studioDesigns:[], studioAnalysis:null, studioStage:"trunk", studioParent:null, studioSaved:null, studioEpoch:0, studioBusy:false, studioSaving:false, studioError:"",
   game: null,
   gamePaint: null, gamePending: null, gameFlip: null, spectatorPaint: null, benchmarkRequest: 0,
@@ -186,6 +186,11 @@ window.addEventListener?.("resize",()=>{
   window.requestAnimationFrame?.(ensureActiveNavigation);
 });
 function nav(){
+  if(state.view!=="graph"&&state.graphFullscreen){
+    state.graphFullscreen=false;
+    document.body?.classList.remove("graph-screen-open");
+    if(graphOwnNativeFullscreen&&document.fullscreenElement){graphOwnNativeFullscreen=false;document.exitFullscreen?.().catch(()=>{});}
+  }
   const groups=[
     ["Workspace",[["Overview","goHome()","home","overview"],["Models","goCatalog()","catalog","layers"]]],
     ["Develop",[["Studio","goGraph()","graph","graph"],["Data","goDatasets()","datasets","data"],["Training","goTraining()","training","train"]]],
@@ -1178,7 +1183,7 @@ function renderGame() {
   if (!g) return;
   const next = {id:g.id,fen:g.fen,ply:g.viewPly,lastMove:g.lastMove,flip:isFlipped(g)};
   const key = JSON.stringify([g.id,g.fen,g.viewPly,g.livePly,g.status,g.statusText,g.endReason,g.evalOn,
-    g.turn,next.flip,state.sel,state.promo,state.gamePending,g.legalUci,g.moveLog,state.ws?.readyState]);
+    g.turn,next.flip,state.sel,state.promo,state.gamePending,g.legalUci,g.moveLog,g.material,state.ws?.readyState]);
   const previous = state.gamePaint;
   const existing = app.querySelector(".game-wrap");
   if (existing && previous?.key === key) {
@@ -1190,7 +1195,7 @@ function renderGame() {
   const fill = evalFill(g.eval);
   const whiteWin = evalWhiteWinning(g.eval);
   const lab = evalLabel(g.eval);
-  const evalHtml = g.evalOn ? `<div class="eval-slot"><div class="evalbar">
+  const evalHtml = g.evalOn ? `<div class="eval-slot"><div class="evalbar ${next.flip?"flipped":""}" role="img" aria-label="Position evaluation">
       <div class="black" style="flex:${100-fill} 1 0">${whiteWin ? "" : `<span class="lab">${lab}</span>`}</div>
       <div class="white" style="flex:${fill} 1 0">${whiteWin ? `<span class="lab">${lab}</span>` : ""}</div>
     </div></div>` : "";
@@ -1289,6 +1294,16 @@ function patchPlayView(current,fresh,fragment,before,after) {
   if (before.flip!==after.flip) {
     const oldBars=current.querySelectorAll(".playerbar"), newBars=fresh.querySelectorAll(".playerbar");
     oldBars.forEach((bar,i)=>bar.replaceWith(newBars[i]));
+  } else {
+    for (const color of ["white","black"]) {
+      const selector=`[data-captures="${color}"]`;
+      const old=current.querySelector(selector), updated=fresh.querySelector(selector);
+      if(old&&updated){
+        patchContent(old,updated);
+        old.setAttribute("aria-label",updated.getAttribute("aria-label"));
+        old.dataset.advantage=updated.dataset.advantage;
+      }
+    }
   }
   for(const selector of [".game-status",".game-side .section-heading",".game-side .moves",".game-side .think",".game-side .err",".game-side .replay-buttons"]) {
     patchContent(current.querySelector(selector),fresh.querySelector(selector));
@@ -1376,9 +1391,25 @@ function updateGameTelemetry(g) {
   if (bar) {
     const fill=evalFill(g.eval), white=evalWhiteWinning(g.eval), label=g.eval?evalLabel(g.eval):"-";
     const blackEl=bar.querySelector(".black"), whiteEl=bar.querySelector(".white");
+    bar.classList.toggle("flipped",isFlipped(g));
+    bar.setAttribute("aria-label",g.eval?"Position evaluation: "+(white?"White":"Black")+" "+label:"Position evaluation unavailable");
     blackEl.style.flex=(100-fill)+" 1 0"; whiteEl.style.flex=fill+" 1 0";
     blackEl.textContent=white?"":label; whiteEl.textContent=white?label:"";
   }
+}
+
+function capturedMaterial(g,color) {
+  const record=g.material?.[color];
+  const symbols=(record?.captured||[]).filter(p=>Object.hasOwn(PIECES,p));
+  const order="pnbrq";
+  symbols.sort((a,b)=>order.indexOf(a.toLowerCase())-order.indexOf(b.toLowerCase()));
+  const names={p:"pawn",n:"knight",b:"bishop",r:"rook",q:"queen"};
+  const counts={};
+  for(const p of symbols){const name=names[p.toLowerCase()];counts[name]=(counts[name]||0)+1;}
+  const advantage=Number(record?.advantage||0);
+  const captures=Object.entries(counts).map(([name,count])=>count+" "+name+(count===1?"":"s")).join(", ");
+  const description=record?((captures?"Captured "+captures:"No captures")+(advantage>0?"; material advantage +"+advantage:advantage<0?"; material deficit "+advantage:"; equal material")):"Captured-piece record unavailable";
+  return `<span class="captured-material" data-captures="${color}" data-advantage="${advantage}" role="img" aria-label="${escapeHTML(description)}">${symbols.length?symbols.map(p=>`<img class="captured-piece" src="${PIECES[p]}" alt="" aria-hidden="true" />`).join(""):`<span class="captured-empty">${record?"No captures":"Captures unavailable"}</span>`}${advantage>0?`<span class="material-advantage">+${advantage}</span>`:""}</span>`;
 }
 
 function playerBar(g, color) {
@@ -1386,7 +1417,7 @@ function playerBar(g, color) {
   const name=player?.kind==="engine"?competitorName(player):player?.name||(color==="white"?"White":"Black");
   const clock = g.clocks?.[color] || 0;
   return `<div class="playerbar">
-    <span class="player-identity"><span class="player-token ${color}" aria-hidden="true">${color==="white"?"♔":"♚"}</span><span class="player-description"><strong>${escapeHTML(name)}</strong><small>${color==="white"?"White":"Black"} · ${player?.kind==="engine"?"Engine":"Human"}</small></span></span>
+    <span class="player-identity"><span class="player-token ${color}" aria-hidden="true">${color==="white"?"♔":"♚"}</span><span class="player-description"><strong>${escapeHTML(name)}</strong><small>${color==="white"?"White":"Black"} · ${player?.kind==="engine"?"Engine":"Human"}</small>${capturedMaterial(g,color)}</span></span>
     <span data-clock="${color}" class="clock ${g.turn===color?"active":""} ${clock<30?"low":""}">${clockFmt(clock)}</span>
   </div>`;
 }
@@ -1716,12 +1747,71 @@ window.graphSave=async()=>{
 };
 function graphNum(value){return value==null?"—":value.toLocaleString();}
 window.graphAutoLayout=()=>{
-  if(state.graphSaving)return;
-  if(!Object.keys(state.graphSpec.layout||{}).length)return;graphRecord("Auto arrange");state.graphSpec.layout={};state.graphSaved=null;renderGraph();
+  if(state.graphSaving||!state.graphSpec)return;
+  if(Object.keys(state.graphSpec.layout||{}).length){
+    graphRecord("Auto arrange");state.graphSpec.layout={};state.graphSaved=null;
+  }
+  renderGraph();
+  window.requestAnimationFrame(()=>{if(state.view==="graph")graphFit();});
 };
 function graphScale(canvas) {
   return canvas.getBoundingClientRect().width/Math.max(1,canvas.offsetWidth) || 1;
 }
+let graphScreenSavedView=null,graphOwnNativeFullscreen=false;
+function applyGraphScreen(){
+  const root=app.querySelector("main.graph-shell");
+  if(!root||state.view!=="graph")return;
+  root.classList.toggle("graph-screen",state.graphFullscreen);
+  root.classList.toggle("show-library",state.graphFullLibrary);
+  root.classList.toggle("show-inspector",state.graphFullInspector);
+  document.body.classList.toggle("graph-screen-open",state.graphFullscreen);
+  for(const child of app.children){if(child!==root)child.inert=state.graphFullscreen;}
+  for(const [id,pressed,label] of [["graph-full-library",state.graphFullLibrary,"Layer library"],["graph-full-inspector",state.graphFullInspector,"Inspector"]]){
+    const button=document.getElementById(id);
+    if(button){button.setAttribute("aria-pressed",String(pressed));button.textContent=label;}
+  }
+}
+window.graphTogglePanel=panel=>{
+  if(!state.graphFullscreen)return;
+  const narrow=window.matchMedia("(max-width:850px)").matches;
+  if(panel==="library"){
+    state.graphFullLibrary=!state.graphFullLibrary;
+    if(narrow&&state.graphFullLibrary)state.graphFullInspector=false;
+  }else{
+    state.graphFullInspector=!state.graphFullInspector;
+    if(narrow&&state.graphFullInspector)state.graphFullLibrary=false;
+  }
+  applyGraphScreen();
+  requestAnimationFrame(()=>{graphSizeCanvas();if(!state.graphFullLibrary&&!state.graphFullInspector)graphFit();else{graphDrawEdges();graphDrawMap();}});
+};
+function closeGraphScreen(){
+  if(!state.graphFullscreen)return;
+  state.graphFullscreen=false;applyGraphScreen();
+  if(graphOwnNativeFullscreen&&document.fullscreenElement){graphOwnNativeFullscreen=false;document.exitFullscreen?.().catch(()=>{});}
+  const saved=graphScreenSavedView;graphScreenSavedView=null;
+  requestAnimationFrame(()=>{
+    graphSizeCanvas();
+    if(saved){graphSetZoom(saved.zoom,false);const vp=app.querySelector(".graph-viewport");if(vp){vp.scrollLeft=saved.x;vp.scrollTop=saved.y;}window.scrollTo(0,saved.page);}
+    graphDrawEdges();graphDrawMap();
+    document.getElementById("graph-fullscreen-open")?.focus({preventScroll:true});
+  });
+}
+window.graphToggleScreen=()=>{
+  if(state.graphFullscreen){closeGraphScreen();return;}
+  if(state.view!=="graph"||!state.graphSpec)return;
+  const vp=app.querySelector(".graph-viewport");
+  graphScreenSavedView={zoom:state.graphViewportZoom,x:vp?.scrollLeft||0,y:vp?.scrollTop||0,page:window.scrollY};
+  state.graphFullscreen=true;
+  state.graphFullLibrary=state.graphFullInspector=!window.matchMedia("(max-width:850px)").matches;
+  applyGraphScreen();
+  if(document.fullscreenEnabled&&!document.fullscreenElement&&navigator.userActivation?.isActive){
+    document.documentElement.requestFullscreen?.().then(()=>{graphOwnNativeFullscreen=true;if(!state.graphFullscreen)document.exitFullscreen?.().catch(()=>{});}).catch(()=>{});
+  }
+  requestAnimationFrame(()=>{graphSizeCanvas();graphFit();document.getElementById("graph-fullscreen-close")?.focus({preventScroll:true});});
+};
+document.addEventListener?.("fullscreenchange",()=>{if(graphOwnNativeFullscreen&&!document.fullscreenElement){graphOwnNativeFullscreen=false;closeGraphScreen();}});
+document.addEventListener?.("keydown",e=>{if(e.key==="Escape"&&state.graphFullscreen){e.preventDefault();closeGraphScreen();}});
+window.addEventListener?.("resize",()=>{if(state.graphFullscreen&&window.matchMedia("(max-width:850px)").matches&&state.graphFullLibrary&&state.graphFullInspector){state.graphFullInspector=false;applyGraphScreen();}});
 function graphSizeCanvas(){
   const canvas=document.getElementById("graph-canvas"),vp=app.querySelector(".graph-viewport");
   if(!canvas||!vp)return;
@@ -1908,17 +1998,18 @@ function renderGraph(){
   const issueCount=a?.errors.length||0;
   const valid=a?.valid===true;
   app.innerHTML=nav()+`<main class="graph-shell studio-shell">
-    <div class="graph-header"><div><div class="eyebrow">MODEL STUDIO / OPEN ARCHITECTURE</div><h1>Architecture editor</h1><p>Start blank or remix a research-inspired template. Add and connect layers, inspect tensor shapes, and version your design without code.</p></div><div class="graph-header-actions"><button class="ghost" onclick="goStudio()">Configure SONOX network</button><button class="ghost" onclick="goTraining(true)">Training workflow</button><button class="primary" id="graph-save-top" onclick="graphSave()" ${state.graphBusy||state.graphSaving||!a?"disabled":""}>${state.graphSaving?"Saving…":valid?"Save design":"Save draft"}</button></div></div>
+    <div class="graph-screen-toolbar"><div><div class="eyebrow">ARCHITECTURE EDITOR / FULL SCREEN</div><strong>${escapeHTML(spec.name)}</strong><small id="graph-screen-validation">${state.graphBusy?"Checking":valid?"Valid graph":issueCount?issueCount+(issueCount===1?" issue":" issues"):"Draft"} · ${spec.nodes.length} ${spec.nodes.length===1?"layer":"layers"}</small></div><div class="graph-screen-actions"><button class="ghost" id="graph-full-library" onclick="graphTogglePanel('library')" aria-pressed="true">Layer library</button><button class="ghost" id="graph-full-inspector" onclick="graphTogglePanel('inspector')" aria-pressed="true">Inspector</button><button class="primary" id="graph-full-save" onclick="graphSave()" ${state.graphBusy||state.graphSaving||!a?"disabled":""}>${state.graphSaving?"Saving.":valid?"Save design":"Save draft"}</button><button class="ghost" id="graph-fullscreen-close" onclick="graphToggleScreen()" aria-label="Exit full screen">Exit full screen</button></div></div>
+    <div class="graph-header"><div><div class="eyebrow">MODEL STUDIO / OPEN ARCHITECTURE</div><h1>Architecture editor</h1><p>Start blank or remix a research-inspired template. Add and connect layers, inspect tensor shapes, and version your design without code.</p></div><div class="graph-header-actions"><button class="ghost" onclick="goStudio()">Configure SONOX network</button><button class="ghost" onclick="goTraining(true)">Training workflow</button><button class="ghost" id="graph-fullscreen-open" onclick="graphToggleScreen()" title="Open the full-screen architecture editor">Full screen</button><button class="primary" id="graph-save-top" onclick="graphSave()" ${state.graphBusy||state.graphSaving||!a?"disabled":""}>${state.graphSaving?"Saving…":valid?"Save design":"Save draft"}</button></div></div>
     <div class="graph-templates"><div class="graph-field"><label for="graph-template">STARTING POINT</label><select id="graph-template"><option value="" disabled ${!state.graphTemplate?"selected":""}>Select a starting template (replaces graph)</option>${state.graphTemplates.map(t=>`<option value="${t.id}" ${t.id===state.graphTemplate?"selected":""}>${escapeHTML(t.title)}</option>`).join("")}</select></div><div><strong>${escapeHTML(selectedTemplate?.title||"Custom design")}</strong><p>${escapeHTML(selectedTemplate?.description||"Build a custom network by joining the available layer blocks.")} ${selectedTemplate?.source?`<a href="${selectedTemplate.source}" target="_blank" rel="noopener">Read architecture reference ↗</a>`:""}</p>${selectedTemplate?.technical_basis?`<small class="quiet">Technical background: ${escapeHTML(selectedTemplate.technical_basis)}</small>`:""}</div></div>
-    <div class="graph-status"><div><small>VALIDATION</small><strong class="${valid?"graph-valid-text":"graph-warning-text"}" id="graph-valid">${state.graphBusy?"Checking…":valid?"Valid graph":issueCount?issueCount+" issues":"Draft"}</strong></div><div><small>TRAINABLE PARAMETERS</small><strong id="graph-total">${valid?graphNum(a.total_parameters):"—"}</strong></div><div><small>32-BIT WEIGHT MEMORY</small><strong>${valid?a.weights_fp32_mib.toFixed(1)+" MiB":"—"}</strong></div><div><small>LAYERS</small><strong>${spec.nodes.length}</strong></div></div>
+    <div class="graph-status"><div><small>VALIDATION</small><strong class="${valid?"graph-valid-text":"graph-warning-text"}" id="graph-valid">${state.graphBusy?"Checking…":valid?"Valid graph":issueCount?issueCount+(issueCount===1?" issue":" issues"):"Draft"}</strong></div><div><small>TRAINABLE PARAMETERS</small><strong id="graph-total">${valid?graphNum(a.total_parameters):"—"}</strong></div><div><small>32-BIT WEIGHT MEMORY</small><strong>${valid?a.weights_fp32_mib.toFixed(1)+" MiB":"—"}</strong></div><div><small>LAYERS</small><strong>${spec.nodes.length}</strong></div></div>
     <div class="graph-workspace">
     <aside class="graph-palette"><h2>Layer library</h2><p>Choose a layer. It branches from the selected node, or starts unconnected.</p><label for="graph-add-kind">Add layer</label><select id="graph-add-kind">${groups.map(g=>`<optgroup label="${escapeHTML(graphGroupLabel[g]||g)}">${Object.entries(ops).filter(([k,o])=>o.group===g).map(([k,o])=>`<option value="${k}">${escapeHTML(o.label)}</option>`).join("")}</optgroup>`).join("")}</select><button class="primary" onclick="graphAdd(document.getElementById('graph-add-kind').value)">+ Add layer</button><details class="graph-library-disclosure" ${libraryOpen?"open":""}><summary>Browse all layer categories</summary><div class="graph-library-list">${groups.map(g=>`<details ${g==="Sources"||g==="Core"?"open":""}><summary>${escapeHTML(graphGroupLabel[g]||g)}</summary>${Object.entries(ops).filter(([k,o])=>o.group===g).map(([k,o])=>`<button draggable="true" data-add-kind="${k}" onclick="graphAdd('${k}')">＋ ${escapeHTML(o.label)}</button>`).join("")}</details>`).join("")}</div></details></aside>
-    <section class="graph-center"><div class="graph-panel-head"><div><div class="eyebrow">ARCHITECTURE CANVAS</div><h2>${escapeHTML(spec.name)}</h2></div><div class="graph-layout-controls"><button class="ghost" id="graph-undo" onclick="graphUndo()" aria-keyshortcuts="Control+Z Meta+Z">↶ Undo</button><button class="ghost" id="graph-redo" onclick="graphRedo()" aria-keyshortcuts="Control+Shift+Z Control+Y Meta+Shift+Z">↷ Redo</button><span class="studio-pill">${manual?"Free layout":"Auto layout"}</span><button class="ghost" onclick="graphAutoLayout()" ${!manual?"disabled":""}>Auto arrange</button></div></div>
+    <section class="graph-center"><div class="graph-panel-head"><div><div class="eyebrow">ARCHITECTURE CANVAS</div><h2>${escapeHTML(spec.name)}</h2></div><div class="graph-layout-controls"><button class="ghost" id="graph-undo" onclick="graphUndo()" aria-keyshortcuts="Control+Z Meta+Z">↶ Undo</button><button class="ghost" id="graph-redo" onclick="graphRedo()" aria-keyshortcuts="Control+Shift+Z Control+Y Meta+Shift+Z">↷ Redo</button><span class="graph-layout-status" role="status">Layout: ${manual?"custom":"automatic"}</span><button class="ghost" id="graph-auto-arrange" onclick="graphAutoLayout()" title="Automatically position all layers and fit the graph to the canvas" ${state.graphSaving?"disabled":""}>Auto arrange</button></div></div>
     <div class="graph-edit-history"><span class="eyebrow">EDIT HISTORY</span><span id="graph-history-message" role="status">${escapeHTML(graphHistoryMessage)}</span><small>Up to 50 edits · saved revisions stay unchanged</small></div>
-    <div class="graph-connect-note">${source?`<strong>Connecting from ${escapeHTML(source.label||ops[source.kind]?.label||source.id)}.</strong> Click another layer’s IN port. Single-input connections replace the current input. <button class="ghost" onclick="graphConnectFrom('${source.id}')">Cancel</button>`:"Drag a layer by its Move handle to position it. Click OUT then another layer’s IN to wire them together. Luminous paths trace the selected layer, not running training."}</div>
+    <div class="graph-connect-note ${source?"is-connecting":""}">${source?`<strong>Connecting from ${escapeHTML(source.label||ops[source.kind]?.label||source.id)}.</strong> Click another layer’s IN port. Single-input connections replace the current input. <button class="ghost" onclick="graphConnectFrom('${source.id}')">Cancel</button>`:"Drag a layer by its Move handle to position it. Click OUT then another layer’s IN to wire them together. Luminous paths trace the selected layer, not running training."}</div>
     <div class="graph-navigation"><div class="graph-nav-actions"><div class="eyebrow">CANVAS NAVIGATION</div><div class="graph-zoom-controls"><button class="ghost" onclick="graphZoom(-.15)" aria-label="Zoom out">-</button><output id="graph-zoom-label">${Math.round(state.graphViewportZoom*100)}%</output><button class="ghost" onclick="graphZoom(.15)" aria-label="Zoom in">+</button><button class="ghost" onclick="graphFit()">Fit</button><button class="ghost" onclick="graphZoomReset()">100%</button></div><label for="graph-find-layer">Jump to layer</label><select id="graph-find-layer" onchange="graphFocusLayer(this.value)"><option value="">Choose layer</option>${spec.nodes.map((node,i)=>`<option value="${node.id}" ${node.id===state.graphSelected?"selected":""}>${i+1}. ${escapeHTML(node.label||ops[node.kind]?.label||node.kind)}</option>`).join("")}</select></div><div class="graph-map-panel"><small>OVERVIEW</small><svg id="graph-minimap" tabindex="0" role="group" aria-label="Architecture minimap, click or use arrow keys to navigate" preserveAspectRatio="xMidYMid meet"></svg><small>Click map to navigate</small></div></div>
     <div class="graph-viewport" tabindex="0" aria-label="Scrollable architecture canvas"><div class="graph-canvas ${manual?"graph-manual":""}" id="graph-canvas" data-min-width="${manualW}" style="zoom:${state.graphViewportZoom};${manual?`min-height:${manualH}px`:""}"><svg id="graph-edges" aria-hidden="true"></svg>${manual?spec.nodes.map(graphCard).join(""):rows.size?Array.from(rows.entries()).sort((x,y)=>x[0]-y[0]).map(([depth,list])=>`<div class="graph-row">${list.map(graphCard).join("")}</div>`).join(""):`<div class="graph-empty"><h3>Your canvas is empty.</h3><p>Add an input tensor, then build the architecture one block at a time.</p><button class="primary" onclick="graphAdd('input')">+ Add input</button></div>`}</div></div>
-    ${a?.errors.length?`<details class="graph-errors" open><summary>${a.errors.length} validation message(s)</summary><ul>${a.errors.slice(0,20).map(e=>`<li>${e.node?escapeHTML(graphNode(e.node)?.label||ops[graphNode(e.node)?.kind]?.label||e.node)+": ":""}${escapeHTML(e.message)}</li>`).join("")}</ul></details>`:""}
+    ${a?.errors.length?`<details class="graph-errors" open><summary>${a.errors.length} validation message${a.errors.length===1?"":"s"}</summary><ul>${a.errors.slice(0,20).map(e=>`<li>${e.node?escapeHTML(graphNode(e.node)?.label||ops[graphNode(e.node)?.kind]?.label||e.node)+": ":""}${escapeHTML(e.message)}</li>`).join("")}</ul></details>`:""}
     <p class="graph-foot">Shape inference is static and excludes batch; supported operators are declarative. No weights are created. A board encoder converts a chess position into the input numbers. Training and connecting a playable engine are separate steps.</p>
     </section>
     <aside class="graph-inspector"><div class="graph-panel-head"><div><div class="eyebrow">INSPECTOR</div><h2>Configure</h2></div></div>
@@ -1934,6 +2025,7 @@ function renderGraph(){
     </div>
     <section class="graph-versions"><div class="graph-panel-head"><div><div class="eyebrow">DESIGN LIBRARY</div><h2>Saved graph revisions</h2></div></div><div class="studio-library-grid">${state.graphLibrary.map(r=>`<button class="studio-saved-card" onclick="graphOpen('${r.id}')"><small>${r.status.toUpperCase()} · revision ${r.revision}</small><strong>${escapeHTML(r.graph.name)}</strong><span>${r.graph.nodes.length} blocks · ${r.analysis.valid?graphNum(r.analysis.total_parameters)+" params":"draft"}</span><code>${r.analysis.sha256.slice(0,12)}</code></button>`).join("")||'<p class="quiet">Save your first graph to keep a versioned blueprint.</p>'}</div></section>
   </main>`;
+  applyGraphScreen();
   document.getElementById("graph-template").onchange=e=>graphTemplate(e.target.value);
   let nameRecorded=false;
   const nameInput=document.getElementById("graph-name");
@@ -1942,7 +2034,7 @@ function renderGraph(){
     if(state.graphSpec.name===e.target.value)return;
     if(!nameRecorded){graphRecord("Rename design");nameRecorded=true;}
     state.graphSpec.name=e.target.value;state.graphSaved=null;
-    const heading=app.querySelector(".graph-center .graph-panel-head h2");if(heading)heading.textContent=e.target.value;
+    for(const heading of app.querySelectorAll(".graph-center .graph-panel-head h2,.graph-screen-toolbar>div:first-child>strong"))heading.textContent=e.target.value;
     app.querySelector(".graph-saved")?.remove();app.querySelector(".graph-inspector a[download]")?.remove();
   };
   if(n)document.getElementById("graph-node-name").onchange=e=>{if(n.label===e.target.value)return;graphRecord("Rename layer");n.label=e.target.value;graphChanged();};
@@ -2022,6 +2114,10 @@ window.trainingMove=(id,index)=>{
 window.trainingSetting=(id,key,value)=>{
   if(state.trainingExporting)return;
   const s=state.trainingSpec.stages.find(x=>x.id===id);if(!s)return;
+  if(key==="pgn_path"&&typeof value==="string"){
+    value=value.trim();
+    if(value.length>=2&&value[0]===value.at(-1)&&["'",'"'].includes(value[0]))value=value.slice(1,-1);
+  }
   s.params[key]=value;trainingChanged();
 };
 function downloadNotebook(notebook,name){

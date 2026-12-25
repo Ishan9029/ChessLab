@@ -156,3 +156,85 @@ code,pre{font-family:Consolas,"SFMono-Regular",monospace}.graph-result code,.gra
  .research-nav:not(.nav-expanded) .nav-item{flex:1 1 0;min-width:0;min-height:42px;justify-content:center;white-space:normal;text-align:center;padding:6px 3px;line-height:1.25;font-size:11px}
  .research-nav:not(.nav-expanded) .nav-item.nav-current{box-shadow:inset 0 -3px var(--accent)}
 }
+
+/* Material record follows the viewed position, not the live clock. The evaluation
+   strip occupies the exact board row even when player labels wrap on mobile. */
+.game-board-row.with-eval{grid-template-columns:28px minmax(0,1fr);gap:8px}
+.game-board-row.with-eval .board-col{display:contents}
+.game-board-row.with-eval .playerbar{grid-column:2}
+.game-board-row.with-eval .board{grid-column:2;grid-row:2}
+.game-board-row.with-eval .playerbar:last-child{grid-row:3}
+.game-board-row.with-eval .eval-slot{grid-column:1;grid-row:2;padding:0;align-self:stretch}
+.game-board-row.with-eval .evalbar{border:1px solid #989d97;background:#444a47;border-radius:6px;box-shadow:0 0 0 1px #111;flex-direction:column}
+.game-board-row.with-eval .evalbar.flipped{flex-direction:column-reverse}
+.evalbar .black{background:#4a5350;color:#fff}
+.evalbar .white{background:#f3f0e8;color:#161817}
+.evalbar .black,.evalbar .white{font-size:10px;font-variant-numeric:tabular-nums;min-width:0;overflow:hidden}
+.captured-material{display:flex;align-items:center;flex-wrap:wrap;gap:1px;min-height:19px;min-width:0}
+.captured-piece{width:18px;height:18px;object-fit:contain;flex:0 0 18px}
+.captured-empty{color:var(--dim);font-size:10px;line-height:1.3}
+.material-advantage{color:var(--accent);font-size:12px;font-weight:750;font-variant-numeric:tabular-nums;margin-left:5px}
+@media(max-width:800px){.game-board-row.with-eval{grid-template-columns:24px minmax(0,1fr);gap:6px}.captured-piece{width:16px;height:16px;flex-basis:16px}}
+
+.graph-layout-status{color:var(--muted);font-size:11px;line-height:1.4;font-weight:550;white-space:nowrap;padding:2px 3px}
+
+/* Full-screen LIVE editor: same graph and controls, no copied/screenshot-only state. */
+.graph-screen-toolbar{display:none}
+body.graph-screen-open{overflow:hidden}
+.graph-shell.graph-screen{position:fixed;inset:0;width:100%;height:100%;max-width:none;z-index:3000;background:var(--bg);padding:10px 14px;display:flex;flex-direction:column;gap:8px;overflow:hidden;box-sizing:border-box}
+.graph-screen .graph-screen-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;flex:0 0 auto;padding:4px 2px}
+.graph-screen-toolbar>div:first-child{min-width:0}
+.graph-screen-toolbar strong{display:block;font-size:18px;line-height:1.25;overflow-wrap:anywhere}
+.graph-screen-toolbar small{color:var(--muted);font-size:11px}
+.graph-screen-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.graph-screen-actions button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.graph-screen .graph-header,.graph-screen .graph-templates,.graph-screen .graph-status,.graph-screen .graph-versions{display:none}
+.graph-screen .graph-workspace{flex:1 1 auto;min-height:0;position:relative;display:grid;grid-template-columns:minmax(0,1fr);grid-template-areas:"canvas";align-items:stretch}
+.graph-screen.show-library .graph-workspace{grid-template-columns:minmax(180px,220px) minmax(0,1fr);grid-template-areas:"library canvas"}
+.graph-screen.show-inspector .graph-workspace{grid-template-columns:minmax(0,1fr) minmax(235px,300px);grid-template-areas:"canvas inspector"}
+.graph-screen.show-library.show-inspector .graph-workspace{grid-template-columns:minmax(180px,220px) minmax(0,1fr) minmax(235px,300px);grid-template-areas:"library canvas inspector"}
+.graph-screen .graph-palette,.graph-screen .graph-inspector{display:none;min-height:0;overflow:auto;overscroll-behavior:contain;max-height:none}
+.graph-screen.show-library .graph-palette{display:block;grid-area:library}
+.graph-screen.show-inspector .graph-inspector{display:block;grid-area:inspector}
+.graph-screen .graph-center{grid-area:canvas;display:flex;flex-direction:column;min-height:0;overflow:hidden;padding:10px}
+.graph-screen .graph-center>.graph-viewport{flex:1 1 auto;min-height:0;height:auto;max-height:none;align-self:stretch;scrollbar-gutter:stable}
+.graph-screen .graph-center>.graph-panel-head,.graph-screen .graph-center>.graph-navigation,.graph-screen .graph-center>.graph-edit-history,.graph-screen .graph-center>.graph-connect-note{flex:0 0 auto}
+.graph-screen .graph-center>.graph-foot{display:none}
+.graph-screen .graph-errors{max-height:120px;overflow:auto;flex:0 0 auto}
+.graph-screen:not(.show-library):not(.show-inspector) .graph-edit-history,.graph-screen:not(.show-library):not(.show-inspector) .graph-connect-note:not(.is-connecting){display:none}
+.graph-screen .graph-navigation{grid-template-columns:minmax(0,1fr) 95px;padding:6px;gap:8px;margin:4px 0 7px}
+.graph-screen .graph-nav-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.graph-screen .graph-nav-actions>select{width:auto;max-width:210px;min-width:95px;flex:1}
+.graph-screen .graph-nav-actions>.eyebrow,.graph-screen .graph-map-panel small:last-child{display:none}
+.graph-screen #graph-minimap{height:44px}
+@media(max-width:850px){
+ .graph-shell.graph-screen{padding:6px;gap:5px}
+ .graph-screen .graph-screen-toolbar{gap:6px;padding:3px 2px}
+ .graph-screen-toolbar strong{font-size:15px}
+ .graph-screen-toolbar .eyebrow{font-size:9px}
+ .graph-screen-actions{gap:4px;width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .graph-screen-actions button{padding:6px;min-height:36px;font-size:11px}
+ .graph-screen.show-library .graph-workspace,.graph-screen.show-inspector .graph-workspace,.graph-screen.show-library.show-inspector .graph-workspace{grid-template-columns:minmax(0,1fr);grid-template-areas:"canvas"}
+ .graph-screen.show-library .graph-palette,.graph-screen.show-inspector .graph-inspector{position:absolute;inset:0 auto 0 0;width:min(280px,80%);z-index:6;box-shadow:0 0 30px #0009;border:1px solid var(--control-line);border-radius:7px}
+ .graph-screen.show-inspector .graph-inspector{inset:0 0 0 auto}
+ .graph-screen .graph-center{padding:6px}
+ .graph-screen .graph-panel-head{gap:5px;flex-wrap:wrap;margin-bottom:4px}
+ .graph-screen .graph-panel-head h2{font-size:15px}
+ .graph-screen .graph-layout-controls{gap:4px}
+ .graph-screen .graph-layout-controls .ghost{min-height:32px;font-size:11px;padding:5px}
+ .graph-screen .graph-edit-history,.graph-screen .graph-connect-note:not(.is-connecting){display:none}
+ .graph-screen .graph-navigation{grid-template-columns:minmax(0,1fr) 64px;gap:5px}
+ .graph-screen .graph-nav-actions{gap:4px}
+ .graph-screen .graph-nav-actions label{display:none}
+ .graph-screen .graph-nav-actions>select{font-size:11px;min-width:0;max-width:100%}
+ .graph-screen #graph-minimap{height:38px}
+}
+
+/* Clean diagram framing: more of a tall auto-layout graph fits at readable scale.
+   Keep move handles and connect ports; custom positions never reflow. */
+.graph-screen:not(.show-library):not(.show-inspector) .graph-canvas:not(.graph-manual){gap:20px;padding:10px 12px}
+.graph-screen:not(.show-library):not(.show-inspector) .graph-canvas:not(.graph-manual) .graph-card{width:min(100%,184px)}
+.graph-screen:not(.show-library):not(.show-inspector) .graph-canvas:not(.graph-manual) .graph-card-main{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;min-height:0;padding:6px 8px;align-items:center}
+.graph-screen:not(.show-library):not(.show-inspector) .graph-canvas:not(.graph-manual) .graph-card-main small{display:none}
+.graph-screen:not(.show-library):not(.show-inspector) .graph-canvas:not(.graph-manual) .graph-card-main strong{grid-column:1/-1}
+.graph-screen:not(.show-library):not(.show-inspector) .graph-canvas:not(.graph-manual) .graph-card-main code{padding:3px 4px;max-width:100%}

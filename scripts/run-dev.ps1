@@ -11,7 +11,8 @@ $Python = Join-Path $Original "venv\Scripts\python.exe"
 if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) {
     throw "Existing ChessLab virtual environment not found. No installation attempted."
 }
-$env:PYTHONPATH = $Root
+$LocalDeps = Join-Path $Root "data\runtime-deps"
+$env:PYTHONPATH = if (Test-Path -LiteralPath $LocalDeps -PathType Container) { "$Root;$LocalDeps" } else { $Root }
 $env:PYTHONDONTWRITEBYTECODE = "1"
 $env:CHESSLAB_ENGINE_DIR = Join-Path $Original "engines"
 $env:CHESSLAB_MODEL_DIR = Join-Path $Original "model"
