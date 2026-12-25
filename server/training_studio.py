@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from server.graph_studio import Graph, analyze, default_params
 from server.hub_source import HubSource
+from server.archive_source import ArchiveSource
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -81,6 +82,7 @@ class TrainingStage(BaseModel):
     params:dict[str,int|float|str|bool]=Field(default_factory=dict,max_length=20)
     dataset_binding:DatasetBinding|None=None
     hub_source:HubSource|None=None
+    archive_source:ArchiveSource|None=None
 
 
 class TrainingArchitecture(BaseModel):
@@ -158,10 +160,16 @@ def validate_workflow(workflow):
             if field["type"]=="text" and (not isinstance(v,str) or not v.strip() or len(v)>field["max"]):
                 errors.append(f"{stage.kind}: invalid {field['label']}.")
             if field["type"]=="select" and v not in field["options"]:errors.append(f"{stage.kind}: invalid {field['label']}.")
-        if (stage.dataset_binding or stage.hub_source) and stage.kind!="supervised":errors.append("A dataset source can only be linked to supervised learning.")
-        if stage.dataset_binding and stage.hub_source:errors.append("Choose either the exact cleaned PGN or a streamed Hub source, not both.")
+        if (stage.dataset_binding or stage.hub_source or stage.archive_source) and stage.kind!="supervised":errors.append("A dataset source can only be linked to supervised learning.")
+        if sum(x is not None for x in (stage.dataset_binding,stage.hub_source,stage.archive_source))>1:errors.append("Choose one dataset source per supervised learning stage.")
         if stage.kind=="supervised":
             has_sl=trained=True;heldout=type(p.get("validation_percent")) is int and p["validation_percent"]>0
+            archive=stage.archive_source
+            if archive:
+                if p.get("validation_percent")!=archive.validation_percent:errors.append("The linked archive has a different validation percentage. Restore its setting or unlink the archive.")
+                warnings.append("Archive inputs use public HTTPS only in your notebook, with explicit compressed, expanded, game and position limits. Direct links may change.")
+                if archive.format=="zip":warnings.append("ZIP requires HTTP byte-range support. A server ignoring Range is rejected rather than downloading the full archive.")
+                if archive.format=="zstd":warnings.append("Zstandard archives require the optional zstandard package in your notebook environment.")
             hub=stage.hub_source
             if hub:
                 if p.get("validation_percent")!=hub.validation_percent:errors.append("The streamed dataset has a different validation percentage. Restore its setting or unlink the source.")
@@ -180,7 +188,7 @@ def validate_workflow(workflow):
             if type(p["temperature_plies"]) is int and type(p["max_plies"]) is int and p["temperature_plies"]>p["max_plies"]:errors.append("Temperature plies cannot exceed the max-ply cap.")
         if stage.kind=="evaluate" and not heldout:errors.append("Held-out evaluation needs a previous supervised stage with validation games.")
         if stage.kind=="checkpoint" and not trained and not workflow.start_checkpoint:warnings.append("A checkpoint before learning saves randomly initialized weights.")
-        stages.append({"id":stage.id,"kind":stage.kind,"params":p,**({"dataset_binding":stage.dataset_binding.model_dump(mode="json")} if stage.dataset_binding else {}),**({"hub_source":stage.hub_source.model_dump(mode="json")} if stage.hub_source else {})})
+        stages.append({"id":stage.id,"kind":stage.kind,"params":p,**({"dataset_binding":stage.dataset_binding.model_dump(mode="json")} if stage.dataset_binding else {}),**({"hub_source":stage.hub_source.model_dump(mode="json")} if stage.hub_source else {}),**({"archive_source":stage.archive_source.model_dump(mode="json")} if stage.archive_source else {})})
     if not trained:errors.append("Add at least one supervised or self-play learning stage.")
     if not any(x.kind=="checkpoint" for x in workflow.stages):warnings.append("A final checkpoint will be written automatically.")
     if any(s.kind=="selfplay" for s in workflow.stages):warnings.append("Self-play is compute intensive. Start with small experiments; truncated games are excluded.")
@@ -203,19 +211,21 @@ def export_notebook(workflow):
         config["architecture"]["compiled"]=report["compiled"]
         config["architecture"]["bounded_value"]=report["compiled"]["bounded_value"]
     cells=[]
-    cells.append(cell("markdown","# ChessLab training workflow\n\nGenerated from a no-code design. Review settings, install Python dependencies yourself (PyTorch, python-chess, NumPy), supply a decompressed local standard-chess PGN from https://database.lichess.org/ if using supervised learning, or place the exact cleaned PGN linked from Data in your notebook directory, then set RUN_TRAINING = True and run cells in order. For a linked public Hugging Face source, install the optional datasets package in your training environment; the notebook streams rows only after you enable training, with no repository code execution or credentials. No training has been executed by ChessLab. Models use the SONOX 19-plane / 4672-move adapter. The reference losses supervise policy and optional scalar value only; auxiliary outputs have no separate loss in this trainer. Graph topology may differ but must satisfy this adapter. Held-out accuracy is not Elo; truncated self-play games are excluded. This is a readable reference trainer, not an optimized distributed training system.", "intro"))
-    cells.append(cell("code","import json\nRUN_TRAINING = False  # Review the workflow, then explicitly set True when ready.\nCONFIG = json.loads("+repr(json.dumps(config,ensure_ascii=False))+")\nprint('Workflow:',CONFIG['name'],'Enabled:',RUN_TRAINING)","config"))
+    cells.append(cell("markdown","# ChessLab training workflow\n\nGenerated from a no-code design. Review settings and install Python dependencies in your training environment (PyTorch, python-chess, NumPy). For a manual local-data stage, use a decompressed standard-chess PGN. For a prepared-data link, place the exact cleaned PGN at the configured path. For a public streamed Hub source, install the optional datasets package; no local PGN file is required. Direct HTTPS PGN/gzip/ZIP streams use Python readers; Zstandard requires the optional zstandard package. Both remote source options fetch data only if you explicitly enable a bounded source probe or training. Set CHECK_REMOTE_DATA=True with RUN_TRAINING=False for a small no-training connectivity test. When you are ready to train, set RUN_TRAINING=True and run cells in order. No training has been executed by ChessLab. Models use the SONOX 19-plane / 4672-move adapter. The reference losses supervise policy and optional scalar value only; auxiliary outputs have no separate loss in this trainer. Graph topology may differ but must satisfy this adapter. Held-out accuracy is not Elo; truncated self-play games are excluded. This is a readable reference trainer, not an optimized distributed training system.", "intro"))
+    cells.append(cell("code","import json\nRUN_TRAINING = False  # Review the workflow, then explicitly set True when ready.\nCHECK_REMOTE_DATA = False  # Optional bounded connectivity probe, independent of training.\nCONFIG = json.loads("+repr(json.dumps(config,ensure_ascii=False))+")\nprint('Workflow:',CONFIG['name'],'Enabled:',RUN_TRAINING)","config"))
     cells.append(cell("code",(ROOT/"core"/"engine"/"alphazero"/"encoding.py").read_text(encoding="utf-8"),"encoding"))
     cells.append(cell("code",(ROOT/"core"/"engine"/"alphazero"/"model.py").read_text(encoding="utf-8"),"sonox"))
     cells.append(cell("code",(ROOT/"server"/"hub_source_runtime.py").read_text(encoding="utf-8"),"hub-source-runtime"))
+    cells.append(cell("code",(ROOT/"server"/"archive_source_runtime.py").read_text(encoding="utf-8"),"archive-source-runtime"))
     cells.append(cell("code",(ROOT/"server"/"notebook_runtime.py").read_text(encoding="utf-8"),"runtime"))
+    cells.append(cell("code","if CHECK_REMOTE_DATA:\n    probe_remote_sources(CONFIG)\nelse:\n    print('Remote data probe disabled.')","remote-data-probe"))
     cells.append(cell("code","if RUN_TRAINING:\n    verify_linked_datasets(CONFIG)\nelse:\n    print('Dataset file preflight disabled with training.')","dataset-preflight"))
     cells.append(cell("code","run = TrainingRun(CONFIG) if RUN_TRAINING else None\nif run is None: print('Training disabled. Set RUN_TRAINING=True in config when ready.')","initialize"))
     for i,s in enumerate(report["stages"]):
         label=STAGES[s["kind"]]["label"]
         cells.append(cell("markdown",f"## Stage {i+1}: {label}\n{STAGES[s['kind']]['description']}",f"stage-{i+1}-note"))
         args=f"CONFIG['stages'][{i}]['params']"
-        if s["kind"]=="supervised":args+=f", CONFIG['stages'][{i}].get('dataset_binding'), CONFIG['stages'][{i}].get('hub_source')"
+        if s["kind"]=="supervised":args+=f", CONFIG['stages'][{i}].get('dataset_binding'), CONFIG['stages'][{i}].get('hub_source'), CONFIG['stages'][{i}].get('archive_source')"
         cells.append(cell("code",f"if RUN_TRAINING:\n    run.{s['kind']}({args})\nelse:\n    print('Skipped: {label}')",f"stage-{i+1}"))
     cells.append(cell("code","if RUN_TRAINING:\n    run.checkpoint({'label':'final'})\n    print('Run directory:',run.output)\nelse:\n    print('No training executed.')","final"))
     meta=workflow.model_dump(mode="json")

@@ -824,3 +824,14 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .hub-mapping{padding:12px;border:1px solid #48627c;border-radius:10px;background:#102034;min-width:0}
 .hub-mapping summary{font-size:13px;font-weight:650;cursor:pointer;color:#cfe1f2;line-height:1.6}
 .hub-mapping[open] summary{margin-bottom:8px}
+
+.dataset-tabs{flex-wrap:wrap}
+.archive-explainer h2{margin:6px 0 10px;font-size:27px}
+.archive-flow{display:grid;gap:13px;margin:20px 0}
+.archive-flow article{display:grid;grid-template-columns:48px minmax(0,1fr);gap:12px;align-items:start;padding:15px;background:#101e30;border:1px solid #3b5770;border-radius:12px}
+.archive-flow article>span{display:grid;place-items:center;width:45px;height:45px;border:1px solid #53798a;border-radius:10px;background:#203b49;color:#b2e1dc;font-weight:700}
+.archive-flow strong{color:#f6e9dd;font-size:16px}
+.archive-flow p{margin:6px 0 0;font-size:13px;line-height:1.6;color:#c1d3e5}
+#archive-link{min-height:43px;margin:8px 0}
+#training-archive-review,#training-archive-bound{scroll-margin-top:100px}
+@media(max-width:520px){.dataset-tabs button{flex:1 1 30%;white-space:normal;min-height:42px}.archive-explainer h2{font-size:24px}.archive-flow article{padding:12px;grid-template-columns:40px minmax(0,1fr)}.archive-flow article>span{width:37px;height:37px}}
