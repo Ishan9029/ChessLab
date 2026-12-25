@@ -1,0 +1,20 @@
+# ChessLab release history
+
+Versions identify **usable, locally verified milestones**. Minor releases (1.1 → 1.2) add or improve features within a stage; major releases (1.5 → 2.0) introduce a new product stage. A tag is immutable: never move or overwrite a released tag. The main branch remains the original known-good application while development progresses separately.
+
+| Version | Local Git tag | Stage / changes |
+| --- | --- | --- |
+| 1.0 | v1.0 (63843af) | Original working ChessLab baseline: play, existing engines and trained SONOX models |
+| 1.1 | v1.1 (cd1bb9a) | Research workspace, model catalog, independent checkpoints |
+| 1.2 | v1.2 (c0a01e5) | Local paired benchmark lab, score/exclusions, manifests and exports |
+| 1.3 | v1.3 (8438d29) | Eight exact mate-in-one diagnostic cases and replayable evidence |
+| 1.4 | v1.4 (f0d5330) | Board performance, confirmed-move animation, live benchmark spectator |
+| 1.5 | v1.5 (bf49a9f) | Stable clickable squares, mouse/touch drag, responsive viewport testing |
+| 2.0 | v2.0 | Model-building stage: visually design, validate and version supported SONOX architectures; training deferred |
+
+For implementation rationale, test evidence and limitations see [Development journal](docs/DEVELOPMENT_JOURNAL.md). For components, data flow and how to contribute safely see [Architecture and contributor guide](docs/ARCHITECTURE.md).
+
+## Version 2.0
+- Model Studio introduces a visual editable topology, supported templates, exact tensor shapes and trainable parameter counts, estimated FP32 parameter storage, and immutable versioned design records with fingerprints and JSON export.
+- The design is a declarative blueprint, **not a trained or playable checkpoint**. No model training was run, and the original training project is preserved.
+- Version labels and local tags make it easy to compare and recover releases.

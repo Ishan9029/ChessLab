@@ -94,3 +94,10 @@ Open **Benchmarks**, independently choose A and B (including SONOX checkpoints),
 
 ## Local position diagnostics
 Open Diagnostics and choose two installed engines/checkpoints with separate presets. Mate-in-one v1 tests eight legal positions across four mirrored tactical motifs, with every mating move calculated by chess rules. View solved/missed/illegal/error counts, inspect each original or selected move on the board, and download recorded JSON evidence. Diagnostics share the local resource gate with games and benchmark runs. This tests only the exact suite, not overall playing strength. Runs save under the active database parent diagnostics folder. Cancel stops after the current search. Full neural checkpoint diagnostics, broader tactics/endgames, and reference-engine evaluation are not yet verified.
+
+
+## Development documentation
+- [Release history and versions](CHANGELOG.md)
+- [Development journal and design decisions](docs/DEVELOPMENT_JOURNAL.md)
+- [Architecture and contributor guide](docs/ARCHITECTURE.md)
+- [Product roadmap](PROJECT_ROADMAP.md)

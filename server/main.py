@@ -25,6 +25,7 @@ from core.engine.base import EngineUnavailable  # noqa: E402
 from server import db  # noqa: E402
 from server.benchmarks import BenchmarkBusy, BenchmarkManager, BenchmarkRequest  # noqa: E402
 from server.diagnostics import DiagnosticManager, DiagnosticRequest, positions, SUITE_ID  # noqa: E402
+from server.studio import Design, DesignStore, inspect_design, TEMPLATES  # noqa: E402
 from server.registry import list_engines  # noqa: E402
 from server.sessions import (  # noqa: E402
     BusyError,
@@ -64,6 +65,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="ChessLab", lifespan=lifespan)
 benchmarks = BenchmarkManager(db.DB_PATH.parent / "benchmarks")
 diagnostics = DiagnosticManager(db.DB_PATH.parent / "diagnostics")
+studio = DesignStore(db.DB_PATH.parent / "designs")
 _resource_lock = threading.Lock()
 app.add_middleware(
     CORSMiddleware,
@@ -72,6 +74,38 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+
+@app.get("/api/studio/templates")
+def studio_templates():
+    return {"templates":TEMPLATES}
+
+
+@app.post("/api/studio/validate")
+def studio_validate(design: Design):
+    return inspect_design(design)
+
+
+@app.get("/api/studio/designs")
+def studio_list():
+    return {"designs":studio.list()}
+
+
+@app.post("/api/studio/designs", status_code=201)
+def studio_save(design: Design):
+    try:
+        return studio.save(design)
+    except KeyError:
+        raise HTTPException(404,"Parent design not found") from None
+
+
+@app.get("/api/studio/designs/{identifier}")
+def studio_get(identifier: str):
+    try:
+        return studio.get(identifier)
+    except KeyError:
+        raise HTTPException(404,"Design not found") from None
 
 
 @app.get("/api/health")

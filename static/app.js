@@ -37,6 +37,7 @@ const state = {
     levelB: 2,
     colors: "a_white",
   },
+  studioDesign:{name:"SONOX Small",channels:128,blocks:10,parent_id:null}, studioTemplates:[], studioDesigns:[], studioAnalysis:null, studioStage:"trunk", studioParent:null, studioSaved:null, studioEpoch:0, studioBusy:false, studioSaving:false, studioError:"",
   game: null,
   gamePaint: null, gamePending: null, gameFlip: null, spectatorPaint: null, benchmarkRequest: 0,
   dragStart: null, suppressBoardClick: false,
@@ -136,6 +137,7 @@ function render() {
   else if (state.view === "catalog") renderCatalog();
   else if (state.view === "benchmarks") renderBenchmarks();
   else if (state.view === "diagnostics") renderDiagnostics();
+  else if (state.view === "studio") renderStudio();
   else if (state.view === "game") renderGame();
   else if (state.view === "history") renderHistory();
   else if (state.view === "replay") renderReplay();
@@ -143,13 +145,14 @@ function render() {
 
 function nav() {
   return `<header class="topbar research-nav">
-    <button class="brand research-brand" onclick="goHome()" aria-label="ChessLab home"><span class="brand-mark">CL</span> Chess<span>Lab</span></button>
+    <button class="brand research-brand" onclick="goHome()" aria-label="ChessLab home"><span class="brand-mark">CL</span> Chess<span>Lab</span> <small class="version-tag">v2.0</small></button>
     <nav aria-label="Main navigation">
       <button class="ghost" onclick="goHome()">Overview</button>
       <button class="ghost" onclick="goCatalog()">Models</button>
       <button class="ghost" onclick="openSetup('arena')">Compare</button>
       <button class="ghost" onclick="goBenchmarks()">Benchmarks</button>
       <button class="ghost" onclick="goDiagnostics()">Diagnostics</button>
+      <button class="ghost" onclick="goStudio()">Studio</button>
       <button class="ghost" onclick="goHistory()">History</button>
     </nav>
   </header>`;
@@ -198,6 +201,7 @@ function renderHome() {
           <div class="hero-actions">
             <button class="primary" onclick="openSetup('arena')">Start a comparison <span aria-hidden="true">↗</span></button>
             <button class="ghost" onclick="goCatalog()">Explore models</button>
+            <button class="ghost" onclick="goStudio()">Design a model</button>
           </div>
         </div>
         <div class="lab-summary">
@@ -217,6 +221,7 @@ function renderHome() {
           <button class="research-tool" onclick="openSetup('arena')"><span class="tool-icon">A</span><span class="tool-copy"><strong>Comparison arena</strong><span>Independent engine, checkpoint and strength choices.</span></span><span class="tool-arrow">↗</span></button>
           <button class="research-tool" onclick="goBenchmarks()"><span class="tool-icon">B</span><span class="tool-copy"><strong>Benchmark lab</strong><span>Run paired matches and review measured outcomes.</span></span><span class="tool-arrow">↗</span></button>
           <button class="research-tool" onclick="goDiagnostics()"><span class="tool-icon">D</span><span class="tool-copy"><strong>Position diagnostics</strong><span>Find missed mates and inspect the evidence.</span></span><span class="tool-arrow">→</span></button>
+          <button class="research-tool" onclick="goStudio()"><span class="tool-icon">S</span><span class="tool-copy"><strong>Model Studio</strong><span>Design a neural network visually; validate and save revisions.</span></span><span class="tool-arrow">&rsaquo;</span></button>
           <button class="research-tool" onclick="goHistory()"><span class="tool-icon">H</span><span class="tool-copy"><strong>Result history</strong><span>Review completed games and export PGN.</span></span><span class="tool-arrow">↗</span></button>
         </div>
       </section>
@@ -1074,6 +1079,116 @@ function renderReplay() {
     </div>
   </div>`;
   document.getElementById("copy-pgn").onclick = () => navigator.clipboard.writeText(row.pgn || "");
+}
+
+
+// Model Studio: declarative supported architecture design, no training or arbitrary code execution.
+async function goStudio(){
+  if(state.ws){alert("Leave the current game before opening Model Studio.");return;}
+  stopBenchmarkPolling();stopDiagPolling();state.view="studio";state.studioError="";
+  renderStudio();
+  try{
+    const [t,d]=await Promise.all([api("/api/studio/templates"),api("/api/studio/designs")]);
+    if(state.view!=="studio")return;
+    state.studioTemplates=t.templates;state.studioDesigns=d.designs;
+    await validateStudio();
+  }catch(e){state.studioError=e.message;if(state.view==="studio")renderStudio();}
+}
+window.goStudio=goStudio;
+async function validateStudio(){
+  const epoch=++state.studioEpoch;
+  state.studioBusy=true;state.studioError="";
+  renderStudio();
+  try{
+    const result=await api("/api/studio/validate",{method:"POST",body:JSON.stringify(state.studioDesign)});
+    if(epoch!==state.studioEpoch||state.view!=="studio")return;
+    state.studioAnalysis=result;state.studioBusy=false;renderStudio();
+  }catch(e){if(epoch===state.studioEpoch&&state.view==="studio"){state.studioError=e.message;state.studioBusy=false;state.studioAnalysis=null;renderStudio();}}
+}
+window.studioTemplate=i=>{
+  if(state.studioSaving)return;
+  const t=state.studioTemplates[i];if(!t)return;
+  state.studioDesign={name:t.name,channels:t.channels,blocks:t.blocks,parent_id:null};
+  state.studioParent=null;state.studioStage="trunk";state.studioSaved=null;state.studioAnalysis=null;
+  validateStudio();
+};
+window.studioAdjust=(key,delta)=>{
+  if(state.studioSaving)return;
+  const value=state.studioDesign[key]+delta;
+  if(key==="channels"&&(value<16||value>256||value%16))return;
+  if(key==="blocks"&&(value<0||value>24))return;
+  if(!["channels","blocks"].includes(key))return;
+  state.studioDesign[key]=value;state.studioSaved=null;state.studioAnalysis=null;validateStudio();
+};
+window.studioStage=id=>{state.studioStage=id;renderStudio();};
+window.studioOpen=id=>{
+  if(state.studioSaving)return;
+  const record=state.studioDesigns.find(x=>x.id===id);if(!record)return;
+  state.studioParent=record;state.studioDesign={name:record.design.name,channels:record.design.channels,blocks:record.design.blocks,parent_id:record.id};
+  state.studioAnalysis=record.analysis;state.studioSaved=record;state.studioError="";state.studioStage="trunk";renderStudio();
+};
+window.studioSave=async()=>{
+  if(state.studioBusy||!state.studioAnalysis?.valid)return;
+  state.studioBusy=true;state.studioSaving=true;state.studioError="";renderStudio();
+  try{
+    const row=await api("/api/studio/designs",{method:"POST",body:JSON.stringify(state.studioDesign)});
+    state.studioDesigns=[row,...state.studioDesigns];
+    state.studioSaved=row;state.studioParent=row;state.studioDesign.parent_id=row.id;
+    state.studioBusy=false;
+  }catch(e){state.studioError=e.message;state.studioBusy=false;}
+  state.studioSaving=false;
+  if(state.view==="studio")renderStudio();
+};
+const studioDetails={
+  input:["BOARD INPUT","The fixed 19-plane, side-to-move board encoding: pieces, castling rights and move counters. Keeping it fixed makes the design compatible with the supported SONOX family."],
+  stem:["STEM","A 3×3 convolution projects the board into the selected number of channels. Batch normalisation and ReLU follow. Width determines the shape of the entire residual trunk."],
+  trunk:["RESIDUAL TRUNK","Each block adds two 3×3 convolutions and a skip connection. Add depth to study the complexity trade-off; larger designs are not automatically stronger."],
+  policy:["POLICY HEAD","Projects to 32 channels, flattens 8×8, then produces 4,672 move logits. Legal masking is performed during inference; these scores are not calibrated probabilities."],
+  value:["VALUE HEAD","Projects to 32 channels, flattens, produces 256 hidden features and a single tanh output estimating the position from the side to move."],
+  material:["AUXILIARY HEAD","A scalar material prediction from the value hidden features. This auxiliary output is part of the existing SONOX architecture and is not directly used to choose moves."]
+};
+function studioNode(id,tag,title,body,shape,params){
+  return `<button type="button" onclick="studioStage('${id}')" class="studio-node ${state.studioStage===id?"studio-selected":""}" data-studio-node="${id}"><span class="studio-node-tag">${tag}</span><strong>${title}</strong><span>${body}</span><div><code>${shape}</code><small>${params==null?"—":params.toLocaleString()+" params"}</small></div></button>`;
+}
+function renderStudio(){
+  const d=state.studioDesign,a=state.studioAnalysis;
+  const stage=id=>a?.stages.find(x=>x.id===id);
+  const param=id=>stage(id)?.params;
+  const shape=id=>stage(id)?.shape.join(" × ")||"—";
+  const baseline=state.studioParent?.analysis?.total_parameters;
+  const delta=a&&baseline!=null?a.total_parameters-baseline:null;
+  const details=studioDetails[state.studioStage];
+  const adjust=(key,value,min,max,step,label)=>`<div class="studio-adjust"><div><strong>${label}</strong><small>${key==="channels"?"Feature maps per layer":"Repeated residual units"}</small></div><div class="stepper"><button onclick="studioAdjust('${key}',-${step})" aria-label="Decrease ${label}" ${value<=min?"disabled":""}>−</button><output id="studio-${key}">${value}</output><button onclick="studioAdjust('${key}',${step})" aria-label="Increase ${label}" ${value>=max?"disabled":""}>+</button></div></div>`;
+  app.innerHTML=nav()+`<main class="research-shell studio-shell">
+    <div class="studio-heading"><div><div class="eyebrow">CHESSLAB / VERSION 2.0 · BUILD</div><h1>Model Studio<span>.</span></h1><p>Shape a chess neural network visually. See every tensor, understand its size, and save an immutable design to develop later.</p></div><div class="studio-badge"><span>●</span> DESIGN MODE <small>Training disabled</small></div></div>
+    <div class="studio-template-row">${state.studioTemplates.map((t,i)=>`<button class="studio-template ${t.channels===d.channels&&t.blocks===d.blocks?"picked":""}" onclick="studioTemplate(${i})"><small>TEMPLATE ${String(i+1).padStart(2,"0")}</small><strong>${escapeHTML(t.name)}</strong><span>${t.channels} channels · ${t.blocks} blocks</span></button>`).join("")}</div>
+    <div class="studio-metrics"><article><small>TRAINABLE PARAMETERS</small><strong id="studio-total">${a?a.total_parameters.toLocaleString():"—"}</strong><span>${delta==null?"Architecture estimate":(delta>=0?"+":"")+delta.toLocaleString()+" vs saved parent"}</span></article><article><small>FP32 PARAMETER STORAGE</small><strong>${a?a.weights_fp32_mib.toFixed(1)+" MiB":"—"}</strong><span>Excludes runtime and training memory</span></article><article><small>VALIDATION</small><strong class="studio-valid">${state.studioBusy?"Checking…":a?.valid?"Compatible":"Not validated"}</strong><span>Fixed board + policy/value encoding</span></article></div>
+    <div class="studio-workspace">
+      <section class="studio-canvas"><div class="studio-panel-head"><div><div class="eyebrow">ARCHITECTURE GRAPH</div><h2>Network topology</h2></div><span class="studio-pill">NCHW · batch omitted</span></div>
+        <div class="studio-flow">
+          ${studioNode("input","01 / INPUT","Chess position","19 encoded planes",shape("input"),param("input"))}
+          <div class="studio-connector" aria-hidden="true"></div>
+          ${studioNode("stem","02 / FEATURES","Convolution stem","3×3 convolution · BN · ReLU",shape("stem"),param("stem"))}
+          <div class="studio-connector" aria-hidden="true"></div>
+          ${studioNode("trunk","03 / BACKBONE",d.blocks+" residual blocks",d.channels+" channels · identity skip",shape("trunk"),param("trunk"))}
+          <div class="studio-split" aria-hidden="true"><i></i><i></i></div>
+          <div class="studio-branches"><div>${studioNode("policy","04A / POLICY","Move preference","4,672 move logits",shape("policy"),param("policy"))}</div><div>${studioNode("value","04B / VALUE","Position value","Win/loss estimate",shape("value"),param("value"))}<div class="studio-connector" aria-hidden="true"></div>${studioNode("material","05 / AUXILIARY","Material","Scalar prediction",shape("material"),param("material"))}</div></div>
+        </div><p class="studio-hint">Select any block to inspect its role. Change width or depth in the inspector to update the graph and parameter count.</p>
+      </section>
+      <aside class="studio-inspector"><div class="studio-panel-head"><div><div class="eyebrow">MODEL INSPECTOR</div><h2>Configure</h2></div><span class="studio-pill">v1 family</span></div>
+        <label class="studio-label" for="studio-name">Design name</label><input id="studio-name" type="text" maxlength="80" ${state.studioSaving?"disabled":""} value="${escapeHTML(d.name)}" placeholder="Name your design">
+        ${adjust("channels",d.channels,16,256,16,"Channels")}${adjust("blocks",d.blocks,0,24,1,"Residual blocks")}
+        <div class="studio-explain"><small>SELECTED BLOCK</small><h3>${details[0]}</h3><p>${details[1]}</p><code>${shape(state.studioStage)}</code><div>${param(state.studioStage)==null?"—":param(state.studioStage).toLocaleString()+" trainable parameters"}</div></div>
+        <p class="err" role="status">${escapeHTML(state.studioError)}</p>
+        <button id="studio-save" class="primary" onclick="studioSave()" ${state.studioBusy||!a?.valid?"disabled":""}>${state.studioBusy?"Working…":state.studioParent?"Save new revision":"Save design"}</button>
+        ${state.studioSaved?`<p class="studio-saved">Saved revision ${state.studioSaved.revision}</p><a class="ghost studio-export" href="/api/studio/designs/${state.studioSaved.id}" download="chesslab-design-${state.studioSaved.id}.json">Export design JSON</a>`:""}
+        <p class="studio-hint">A design is a blueprint, not a trained checkpoint. It cannot play games yet. Training remains a later stage.</p>
+      </aside>
+    </div>
+    <section class="studio-library"><div class="studio-panel-head"><div><div class="eyebrow">LOCAL DESIGN LIBRARY</div><h2>Saved revisions</h2></div><span class="studio-pill">${state.studioDesigns.length} designs</span></div>
+      <div class="studio-library-grid">${state.studioDesigns.map(r=>`<button class="studio-saved-card" onclick="studioOpen('${r.id}')"><small>REVISION ${r.revision}</small><strong>${escapeHTML(r.design.name)}</strong><span>${r.design.channels} channels · ${r.design.blocks} blocks</span><span>${r.analysis.total_parameters.toLocaleString()} parameters</span><code>${r.analysis.sha256.slice(0,12)}</code></button>`).join("")||'<p class="studio-hint">No designs yet. Choose a template and save your first revision.</p>'}</div></section>
+  </main>`;
+  document.getElementById("studio-name").oninput=e=>{state.studioDesign.name=e.target.value;state.studioSaved=null;app.querySelector(".studio-saved")?.remove();app.querySelector(".studio-export")?.remove();};
 }
 
 loadMeta().then(render).catch((e) => {
