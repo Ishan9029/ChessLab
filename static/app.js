@@ -39,6 +39,7 @@ const state = {
   },
   game: null,
   gamePaint: null, gamePending: null, gameFlip: null, spectatorPaint: null, benchmarkRequest: 0,
+  dragStart: null, suppressBoardClick: false,
   ws: null,
   sel: null,
   promo: null,
@@ -155,6 +156,7 @@ function nav() {
 }
 
 function goHome() {
+  clearBoardDrag();
   if (state.ws) { state.ws.close(); state.ws = null; }
   stopBenchmarkPolling();
   state.gamePaint = null;
@@ -708,13 +710,13 @@ function connectGame(id, snap) {
     if (state.ws !== ws || state.view !== "game") return;
     const msg = JSON.parse(ev.data);
     if (msg.type !== "state" && msg.type !== "error") return;
-    const oldPly = state.game.livePly;
+    const oldPly = state.game.livePly, oldView = state.game.viewPly;
     if (msg.type === "error") {
       state.gamePending = null;
       state.game = { ...state.game, ...msg, error: msg.message || msg.error };
     } else {
       state.game = msg;
-      if (msg.livePly !== oldPly) { state.gamePending = null; state.sel = null; state.promo = null; }
+      if (msg.livePly !== oldPly || msg.viewPly !== oldView) { clearBoardDrag(); state.gamePending = null; state.sel = null; state.promo = null; }
     }
     renderGame();
   };
@@ -742,6 +744,7 @@ function renderBoard(g, interactive) {
       "sq", light ? "light" : "dark",
       i === from || i === to ? "last" : "",
       interactive && state.sel === i ? "sel" : "",
+      interactive && [...legal].some(u=>u.startsWith(sqName(i))) ? "draggable-source" : "",
       g.check && map[i] === (g.fen.split(" ")[1]==="w"?"K":"k") ? "check" : "",
     ].join(" ");
     const p = map[i];
@@ -791,7 +794,7 @@ function animateMove(board, before, after) {
 }
 window.onSq = (i) => {
   const g = state.game;
-  if (!g || !canPlay(g)) return;
+  if (!g || !canPlay(g) || state.promo) return;
   const legal = g.legalUci || [];
   if (!legal.length) return;
   if (state.sel == null) {
@@ -816,7 +819,7 @@ window.onSq = (i) => {
 };
 
 window.promote = (uci) => { state.promo = null; state.gamePending = uci; send({ type: "move", uci }); renderGame(); };
-window.flipGame = () => { state.gameFlip = !isFlipped(state.game); renderGame(); };
+window.flipGame = () => { clearBoardDrag(); state.gameFlip = !isFlipped(state.game); renderGame(); };
 
 function renderGame() {
   const g = state.game;
@@ -832,10 +835,6 @@ function renderGame() {
     return;
   }
   const scroll = app.querySelector(".moves")?.scrollTop || 0;
-  const oldBoard = existing?.querySelector(".board");
-  const samePosition = previous && previous.id===next.id && previous.fen===next.fen && previous.flip===next.flip;
-  const preserveBoard = samePosition && previous?.sel===state.sel && previous?.pending===state.gamePending &&
-    previous?.legal===JSON.stringify(g.legalUci) && previous?.play===canPlay(g);
   const fill = evalFill(g.eval);
   const whiteWin = evalWhiteWinning(g.eval);
   const lab = evalLabel(g.eval);
@@ -865,7 +864,7 @@ function renderGame() {
     }).join("")}
   </div></div>` : "";
 
-  app.innerHTML = nav() + `
+  const markup = nav() + `
     <main class="game-wrap">
       <div class="game-board-panel">
       <div class="game-heading"><div><div class="eyebrow">PLAY / ARENA</div><h1>${g.mode==="pass_and_play"?"Local chess":g.mode==="arena"?"Engine arena":"Play vs computer"}</h1></div><button class="ghost" onclick="flipGame()">Flip board</button></div>
@@ -875,7 +874,7 @@ function renderGame() {
         ${playerBar(g, isFlipped(g) ? "black" : "white")}
       </div></div>
       <div class="game-status"><span class="chip">${g.viewPly!==g.livePly?"REPLAY":g.status!=="playing"?"FINISHED":state.gamePending?"MOVE SENT":escapeHTML(g.turn.toUpperCase())+" TO MOVE"}</span>
-      <span>${g.lastMove?"Last: "+escapeHTML(g.moveLog?.[g.viewPly-1]?.san||g.lastMove)+" ("+escapeHTML(g.lastMove.slice(0,2))+" to "+escapeHTML(g.lastMove.slice(2,4))+")":"Starting position"}</span></div>
+      <span>${state.sel!=null?"Selected "+sqName(state.sel)+": choose a highlighted square":g.lastMove?"Last: "+escapeHTML(g.moveLog?.[g.viewPly-1]?.san||g.lastMove)+" ("+escapeHTML(g.lastMove.slice(0,2))+" to "+escapeHTML(g.lastMove.slice(2,4))+")":"Starting position"}</span></div>
       </div>
       <aside class="side game-side">
         <div class="section-heading"><div><div class="eyebrow">GAME RECORD</div><h2>Moves</h2></div><span class="chip">${g.livePly} ${g.livePly===1?"ply":"plies"}</span></div>
@@ -894,15 +893,121 @@ function renderGame() {
         </div>
       </aside>
     </main>${overlay}${promo}`;
+  const sameGame = existing && previous?.id === next.id;
+  if (sameGame) {
+    // Keep the actual clickable targets present throughout tap, drag, and clock updates.
+    // A detached element between pointerdown and pointerup may lose the native click.
+    const tpl=document.createElement("template");
+    tpl.innerHTML=markup;
+    const fresh=tpl.content.querySelector(".game-wrap");
+    patchPlayView(existing,fresh,tpl.content,previous,next);
+  } else {
+    app.innerHTML=markup;
+    bindBoardInput(app.querySelector(".play-board"));
+  }
   const board = app.querySelector(".play-board");
-  if (preserveBoard && oldBoard && board) board.replaceWith(oldBoard);
-  else if (board) animateMove(board,previous,next);
+  if (board) animateMove(board,previous,next);
   const list=app.querySelector(".moves");
-  if (list) list.scrollTop=g.viewPly===g.livePly ? list.scrollHeight : scroll;
-  state.gamePaint = {...next,key,sel:state.sel,pending:state.gamePending,legal:JSON.stringify(g.legalUci),play:canPlay(g)};
+  if (list && previous?.ply!==next.ply) list.scrollTop=g.viewPly===g.livePly ? list.scrollHeight : scroll;
+  state.gamePaint = {...next,key};
   updateGameTelemetry(g);
 }
 
+function patchContent(target,source) {
+  if (target && source && target.innerHTML!==source.innerHTML) target.innerHTML=source.innerHTML;
+}
+function patchPlayView(current,fresh,fragment,before,after) {
+  const board=current.querySelector(".play-board"), nextBoard=fresh.querySelector(".play-board");
+  const squares=new Map(Array.from(board.children).map(el=>[el.dataset.sq,el]));
+  for (const square of nextBoard.children) {
+    const target=squares.get(square.dataset.sq);
+    if (!target) continue;
+    const animating=target.classList.contains("animating"), dragging=target.classList.contains("drag-origin");
+    target.className=square.className+(animating?" animating":"")+(dragging?" drag-origin":"");
+    target.setAttribute("aria-label",square.getAttribute("aria-label"));
+    patchContent(target,square);
+    if (before.flip!==after.flip) board.append(target);
+  }
+  const row=current.querySelector(".game-board-row"), freshRow=fresh.querySelector(".game-board-row");
+  row.className=freshRow.className;
+  const oldEval=row.querySelector(".eval-slot"), newEval=freshRow.querySelector(".eval-slot");
+  if (!oldEval && newEval) row.prepend(newEval);
+  else if (oldEval && !newEval) oldEval.remove();
+  if (before.flip!==after.flip) {
+    const oldBars=current.querySelectorAll(".playerbar"), newBars=fresh.querySelectorAll(".playerbar");
+    oldBars.forEach((bar,i)=>bar.replaceWith(newBars[i]));
+  }
+  for(const selector of [".game-status",".game-side .section-heading",".game-side .moves",".game-side .think",".game-side .err",".game-side .replay-buttons"]) {
+    patchContent(current.querySelector(selector),fresh.querySelector(selector));
+  }
+  const oldOverlay=app.querySelector(".overlay"), newOverlay=fragment.querySelector(".overlay");
+  if (oldOverlay && !newOverlay) oldOverlay.remove();
+  else if (!oldOverlay && newOverlay) app.append(newOverlay);
+  else if(oldOverlay && newOverlay) patchContent(oldOverlay,newOverlay);
+}
+function clearBoardDrag() {
+  const drag=state.dragStart;
+  state.dragStart=null;
+  if(!drag)return;
+  drag.ghost?.remove();
+  drag.square?.classList.remove("drag-origin");
+  if(drag.board?.hasPointerCapture?.(drag.pointer)) drag.board.releasePointerCapture(drag.pointer);
+}
+function bindBoardInput(board) {
+  if (!board) return;
+  const valid=drag=>drag && canPlay(state.game) && state.game.id===drag.id && state.game.livePly===drag.ply && !state.promo;
+  board.addEventListener("pointerdown",ev=>{
+    if(!ev.isPrimary || ev.button!==0)return;
+    clearBoardDrag(); state.suppressBoardClick=false;
+    if(!canPlay(state.game) || state.promo)return;
+    const square=ev.target.closest("[data-sq]");
+    if(!square)return;
+    const src=Number(square.dataset.sq);
+    if((state.game.legalUci||[]).some(u=>u.startsWith(sqName(src)))) {
+      state.dragStart={src,x:ev.clientX,y:ev.clientY,id:state.game.id,ply:state.game.livePly,pointer:ev.pointerId,square,board,ghost:null};
+    }
+  });
+  board.addEventListener("pointermove",ev=>{
+    const drag=state.dragStart;
+    if(!valid(drag) || ev.pointerId!==drag.pointer)return;
+    if(!drag.ghost && Math.hypot(ev.clientX-drag.x,ev.clientY-drag.y)<7)return;
+    if(!drag.ghost){
+      const piece=drag.square.querySelector(".piece");
+      if(!piece)return;
+      const rect=piece.getBoundingClientRect();
+      const ghost=piece.cloneNode(true);
+      ghost.className="drag-ghost";ghost.alt="";ghost.setAttribute("aria-hidden","true");
+      ghost.style.width=rect.width+"px";ghost.style.height=rect.height+"px";
+      drag.ghost=ghost;document.body.append(ghost);
+      // Capture after a drag is recognized, never during a normal tap.
+      try{board.setPointerCapture(ev.pointerId);}catch{}
+      state.sel=drag.src;renderGame();drag.square.classList.add("drag-origin");
+    }
+    drag.ghost.style.left=ev.clientX+"px";
+    drag.ghost.style.top=ev.clientY+"px";
+    if(ev.cancelable)ev.preventDefault();
+  });
+  board.addEventListener("pointerup",ev=>{
+    const drag=state.dragStart;
+    if(!drag || ev.pointerId!==drag.pointer)return;
+    const moved=!!drag.ghost, allowed=valid(drag);
+    const target=document.elementFromPoint(ev.clientX,ev.clientY)?.closest("[data-sq]");
+    clearBoardDrag();
+    if(!moved)return; // The following native click handles tap-to-move.
+    state.suppressBoardClick=true;
+    if(ev.cancelable)ev.preventDefault();
+    if(!allowed)return;
+    state.sel=drag.src;
+    const dest=target && board.contains(target)?Number(target.dataset.sq):-1;
+    if(dest!==-1 && (state.game.legalUci||[]).some(u=>u.startsWith(sqName(drag.src)+sqName(dest))))window.onSq(dest);
+    else renderGame(); // Invalid drop keeps the source selected and highlights legal choices.
+  });
+  board.addEventListener("pointercancel",()=>clearBoardDrag());
+  board.addEventListener("lostpointercapture",ev=>{if(ev.target===board && state.dragStart?.pointer===ev.pointerId)clearBoardDrag();});
+  board.addEventListener("click",ev=>{
+    if(state.suppressBoardClick){state.suppressBoardClick=false;if(ev.detail>0){ev.preventDefault();ev.stopImmediatePropagation();}}
+  },true);
+}
 function updateGameTelemetry(g) {
   for (const color of ["white","black"]) {
     const clock=app.querySelector(`[data-clock="${color}"]`);

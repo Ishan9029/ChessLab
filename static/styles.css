@@ -355,3 +355,15 @@ select, input[type=text] {
 .spectator-progress{display:grid;gap:10px;margin:15px 0;}
 .spectator-progress progress{width:100%;}
 .game-side .ghost:disabled{opacity:.4;cursor:not-allowed;}
+
+/* Keep touch targets native and stable: tapping does not opt into double-tap zoom. */
+.play-board {touch-action:manipulation;}
+.play-board .sq {touch-action:manipulation;cursor:pointer;-webkit-tap-highlight-color:transparent;}
+.play-board .sq.sel {outline:2px solid rgba(41,58,25,.7);outline-offset:-2px;}
+
+/* Only legal drag sources consume touch gestures. Empty squares and page chrome
+   remain scrollable; tap-to-move still uses a native click. */
+.play-board .sq.draggable-source{touch-action:none;cursor:grab;}
+.play-board .sq.drag-origin .piece{opacity:.28;}
+.drag-ghost{position:fixed;z-index:100;pointer-events:none;object-fit:contain;transform:translate(-50%,-50%);filter:drop-shadow(0 8px 6px rgba(0,0,0,.35));user-select:none;}
+@media(max-width:480px){.research-nav nav{gap:2px}.research-nav .ghost{font-size:12px;padding:7px 8px}.game-wrap{padding:0 12px}.game-heading h1{font-size:24px}.game-status{font-size:12px;gap:7px}.game-status .chip{font-size:11px}.spectator-player{padding:8px;gap:6px}.spectator-player small{font-size:11px}}
