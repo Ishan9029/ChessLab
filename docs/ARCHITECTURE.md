@@ -97,3 +97,6 @@ The visual canvas now has a bounded internally scrollable viewport, layout-aware
 
 ### Multi-objective position diagnostics (v3.5)
 GET /api/diagnostics includes suite catalog; POST accepts a versioned suite ID with mate-in-one-v1 default. The rules-based original/synthetic fixtures are mirrored by color. Mate-in-two proofs enumerate all legal defending replies, and the immediate-mate defense suite accepts moves with no immediate opposing mate. Saved JSON includes objective, accepted moves, proof branches and counterexample where relevant; UI reads evidence without rerunning analysis.
+
+### Opening-paired benchmark plans (v3.6)
+GET /api/benchmarks lists opening_suites; POST accepts opening_suite (initial-v1 default). Each immutable run embeds a deterministic ordered opening_plan, full legal prefix and exact start FEN per color-swapped pair. Engine search begins after the prefix, with max_plies applying only to generated engine moves; all moves remain in PGN and replay. New manifests include engine_plies, opening metadata and book_plies while preserving historical replay compatibility.

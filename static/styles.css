@@ -686,3 +686,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .diag-view-caption{font-size:13px;color:#ecddcf;margin:8px 0 0;font-weight:650}
 .diag-evidence .diag-proof{max-width:440px}
 .diag-proof p{font-size:13px;color:#c1d0e2;line-height:1.5}
+
+.opening-plan{padding:15px;border:1px solid #3c526e;border-radius:12px;background:#122236;margin:10px 0}
+.opening-plan-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:8px;margin-top:11px}
+.opening-plan-grid article{border:1px solid #38516b;border-radius:10px;background:#17283d;padding:12px;display:grid;gap:7px;min-width:0}
+.opening-plan-grid article small,.opening-plan-grid article span{font-size:11px;color:#b7c7db;overflow-wrap:anywhere}
+.opening-plan-grid article code{font-size:12px;color:#b5e0ee;overflow-wrap:anywhere}

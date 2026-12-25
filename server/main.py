@@ -23,7 +23,7 @@ if str(ROOT) not in sys.path:
 from core.config import TIME_CONTROLS, find_stockfish, list_models  # noqa: E402
 from core.engine.base import EngineUnavailable  # noqa: E402
 from server import db  # noqa: E402
-from server.benchmarks import BenchmarkBusy, BenchmarkManager, BenchmarkRequest, replay_frames, paired_evidence  # noqa: E402
+from server.benchmarks import BenchmarkBusy, BenchmarkManager, BenchmarkRequest, replay_frames, paired_evidence, opening_catalog  # noqa: E402
 from server.diagnostics import DiagnosticManager, DiagnosticRequest, positions, SUITE_ID, suite_catalog  # noqa: E402
 from server.training_studio import Workflow, STAGES as TRAINING_STAGES, PRESETS as TRAINING_PRESETS, validate_workflow, export_notebook  # noqa: E402
 from server.graph_studio import Graph, GraphStore, analyze as analyze_graph, templates as graph_templates, OPERATORS  # noqa: E402
@@ -195,7 +195,7 @@ def create_game(body: dict = Body(...)):
 
 @app.get("/api/benchmarks")
 def benchmark_list():
-    return {"runs": benchmarks.list(), "active": benchmarks.active}
+    return {"runs": benchmarks.list(), "active": benchmarks.active,"opening_suites":opening_catalog()}
 
 
 @app.post("/api/benchmarks", status_code=202)
@@ -246,7 +246,7 @@ def benchmark_game_replay(run_id: str, game_number: int):
         raise HTTPException(404, "Recorded benchmark game not found")
     try:
         return {"game": game_number, "a_color": game["a_color"],
-                "outcome": game["outcome"], "reason": game["reason"],
+                "outcome": game["outcome"], "reason": game["reason"], "opening":game.get("opening"),
                 "frames": replay_frames(game)}
     except (KeyError, ValueError):
         raise HTTPException(422, "This recorded game has no valid replay") from None

@@ -120,3 +120,6 @@ Training new models, public arbitrary-binary execution, publishing private weigh
 
 ## Exact diagnostic expansion - 25 December 2026
 - v3.5 provides 20 synthetic positions across three rule-verified suites, including all legal replies for mate-in-two and one-ply mate defense; inspect counterexamples and proof continuations. Broader position distributions, reference-engine graded analysis and controlled reproducible suite extensions remain important.
+
+## Controlled opening plans - 25 December 2026
+- v3.6 exposes deterministic versioned opening plans with color-reversed identical prefixes, coverage, engine-only budgets and PGN evidence; further statistical design, richer curated suites and one-change run configuration reuse remain planned.
