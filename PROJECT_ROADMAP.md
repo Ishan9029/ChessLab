@@ -108,3 +108,6 @@ Training new models, public arbitrary-binary execution, publishing private weigh
 
 ## Design system release - 25 December 2026
 - Version 3.1 unifies the UI palette, navigation, responsive game board and build/test workspaces. Overview uses actual local APIs for bento cards and research activity; graph traces represent actual selections, with reduced-motion support. See design direction and release journal.
+
+## Release notes viewer - 25 December 2026
+- Version 3.2 adds in-app version rationale, prior version and source diff summary to the local test environment. Maintained journal and changelog remain canonical documentation.

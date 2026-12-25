@@ -4,6 +4,7 @@ import base64
 import json
 import subprocess
 import tempfile
+import sys
 import time
 import urllib.request
 from websockets.sync.client import connect
@@ -64,12 +65,31 @@ def run():
                     # verify source, actual health and sidebar selection in any case.
                     return bool(url and get(url+"api/health" if url.endswith("/") else url+"/api/health")["ok"] and js("document.querySelector('.release.active').dataset.version")==version)
                 wait(lambda:js("document.querySelectorAll('.release').length")>=len(listing["versions"]))
-                for version in ("v1.0",latest):
+                for version in (() if "--notes-only" in sys.argv else ("v1.0",latest)):
                     js("document.querySelector('[data-version="+json.dumps(version)+"]').click()")
                     wait(lambda:frame_ok(version),timeout=40)
                     time.sleep(.8)
                     shot("version-lab-"+version+".png")
                     print("Sidebar loaded",version,"from pinned release")
+                # Reading release notes must leave the actual selected iframe unchanged.
+                before=js("document.getElementById('preview').src")
+                selected=get(URL+"/api/versions")["active"]
+                assert selected is not None, "Select an idle release before running notes-only smoke"
+                js("document.querySelector('[data-notes='+JSON.stringify("+json.dumps(latest)+")+']').click()")
+                wait(lambda:js("document.getElementById('notes-dialog').open && document.getElementById('notes-content').textContent.includes('Verification')"),timeout=25)
+                assert js("document.getElementById('preview').src")==before
+                assert get(URL+"/api/versions")["active"]==selected
+                shot("version-lab-notes.png")
+                js("Array.from(document.querySelectorAll('.notes-action')).find(x=>x.textContent==='Read previous notes').click()")
+                previous=listing["versions"][1]["version"][1:]
+                wait(lambda:js("document.getElementById('notes-title').textContent.includes("+json.dumps(previous)+")"))
+                assert js("document.getElementById('preview').src")==before
+                call("Emulation.setDeviceMetricsOverride",{"width":390,"height":844,"deviceScaleFactor":1,"mobile":True})
+                assert js("document.getElementById('notes-dialog').getBoundingClientRect().right<=innerWidth")
+                shot("version-lab-notes-mobile.png")
+                js("document.getElementById('notes-close').click()")
+                assert js("!document.getElementById('notes-dialog').open")
+                print("Release notes: current and previous version, responsive modal, selected release unchanged.")
                 for w,h in ((1366,768),(390,844),(320,640)):
                     call("Emulation.setDeviceMetricsOverride",{"width":w,"height":h,"deviceScaleFactor":1,"mobile":w<701})
                     time.sleep(.25)

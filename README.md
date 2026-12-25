@@ -109,3 +109,5 @@ From chesslab-dev, run `.\scripts\run-version-lab.ps1` and open http://127.0.0.1
 
 ### Training design (v3.0)
 Open Training to arrange learning stages and export an .ipynb; the generated notebook requires explicit manual enablement and runs outside the site. Import a chosen local Jupyter notebook to reorder or edit cells and export the edited copy without executing it. See the contributor guide for adapter and import limitations.
+
+Version Lab also shows **Notes** beside each tagged version. Read the change rationale, verification and previous-release diff without switching the running version.
