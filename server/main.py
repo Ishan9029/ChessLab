@@ -23,7 +23,7 @@ if str(ROOT) not in sys.path:
 from core.config import TIME_CONTROLS, find_stockfish, list_models  # noqa: E402
 from core.engine.base import EngineUnavailable  # noqa: E402
 from server import db  # noqa: E402
-from server.benchmarks import BenchmarkBusy, BenchmarkManager, BenchmarkRequest  # noqa: E402
+from server.benchmarks import BenchmarkBusy, BenchmarkManager, BenchmarkRequest, replay_frames, paired_evidence  # noqa: E402
 from server.diagnostics import DiagnosticManager, DiagnosticRequest, positions, SUITE_ID  # noqa: E402
 from server.training_studio import Workflow, STAGES as TRAINING_STAGES, PRESETS as TRAINING_PRESETS, validate_workflow, export_notebook  # noqa: E402
 from server.graph_studio import Graph, GraphStore, analyze as analyze_graph, templates as graph_templates, OPERATORS  # noqa: E402
@@ -214,7 +214,8 @@ def benchmark_start(request: BenchmarkRequest):
 @app.get("/api/benchmarks/{run_id}")
 def benchmark_details(run_id: str):
     try:
-        return benchmarks.get(run_id)
+        run = benchmarks.get(run_id)
+        return {**run, "paired_evidence": paired_evidence(run["games"])}
     except KeyError:
         raise HTTPException(404, "Benchmark not found") from None
 
@@ -235,6 +236,20 @@ def benchmark_pgn(run_id: str):
     run = benchmark_details(run_id)
     return PlainTextResponse("\n\n".join(game["pgn"] for game in run["games"]),
                              headers={"Content-Disposition": f'attachment; filename="chesslab-{run["id"]}.pgn"'})
+
+
+@app.get("/api/benchmarks/{run_id}/games/{game_number}/replay")
+def benchmark_game_replay(run_id: str, game_number: int):
+    run = benchmark_details(run_id)
+    game = next((g for g in run["games"] if g["game"] == game_number), None)
+    if game is None:
+        raise HTTPException(404, "Recorded benchmark game not found")
+    try:
+        return {"game": game_number, "a_color": game["a_color"],
+                "outcome": game["outcome"], "reason": game["reason"],
+                "frames": replay_frames(game)}
+    except (KeyError, ValueError):
+        raise HTTPException(422, "This recorded game has no valid replay") from None
 
 
 @app.get("/api/diagnostics")

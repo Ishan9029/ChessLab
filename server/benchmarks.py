@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from datetime import datetime, timezone
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -177,6 +178,49 @@ def play_one(a, b, a_white, index, max_plies, cancel, seat_factory, progress=lam
     return {"game": index, "a_color": "white" if a_white else "black", "outcome": outcome,
             "reason": reason, "result": result, "plies": len(board.move_stack), "moves": moves,
             "elapsed_seconds": duration, "position": position(), "pgn": pgn.accept(chess.pgn.StringExporter(headers=True, variations=False, comments=False))}
+def paired_evidence(games):
+    """Descriptive paired and color-stratified results, not inference."""
+    scores = {"a_win": 1.0, "draw": 0.5, "b_win": 0.0}
+    by_color = {c: {"recorded": 0, "scored": 0, "points": 0.0} for c in ("white", "black")}
+    groups = {}
+    for g in games:
+        color = by_color[g["a_color"]]
+        color["recorded"] += 1
+        if g["outcome"] in scores:
+            color["scored"] += 1
+            color["points"] += scores[g["outcome"]]
+        groups.setdefault((g["game"]-1)//2, []).append(g)
+    for c in by_color.values():
+        c["score"] = c["points"]/c["scored"] if c["scored"] else None
+    complete = []
+    for pair in groups.values():
+        if len(pair) == 2 and {g["a_color"] for g in pair} == {"white", "black"} and all(g["outcome"] in scores for g in pair):
+            complete.append(sum(scores[g["outcome"]] for g in pair))
+    return {"by_color": by_color, "complete_pairs": len(complete),
+            "incomplete_pairs": len(groups)-len(complete),
+            "pair_score_a": sum(complete)/(2*len(complete)) if complete else None}
+
+
+def replay_frames(game):
+    """Replay the stored PGN rather than guessing from a final FEN."""
+    pgn = chess.pgn.read_game(io.StringIO(game["pgn"]))
+    if pgn is None or pgn.errors:
+        raise ValueError("Recorded PGN is invalid")
+    board = pgn.board()
+    def frame(move=None, san=None):
+        return {"fen": board.fen(), "ply": len(board.move_stack),
+                "last_move": move.uci() if move else None, "last_san": san,
+                "turn": "white" if board.turn else "black", "check": board.is_check()}
+    frames = [frame()]
+    for move in pgn.mainline_moves():
+        san = board.san(move)
+        board.push(move)
+        frames.append(frame(move, san))
+    if len(frames) != game["plies"] + 1:
+        raise ValueError("Recorded PGN move count does not match manifest")
+    if game.get("position") and frames[-1]["fen"] != game["position"]["fen"]:
+        raise ValueError("Recorded PGN final position does not match manifest")
+    return frames
 
 
 class BenchmarkManager:
