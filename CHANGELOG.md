@@ -58,3 +58,5 @@ For implementation rationale, test evidence and limitations see [Development jou
 ## Unreleased candidate: 5.0
 
 Design candidate only. New Obsidian visual system, grouped responsive navigation, compact research workspaces, licensed vector chess pieces and locally hosted fonts. The latest immutable release remains 4.4; no 5.0 tag, merge or release until owner approval following verified preview.
+
+- Candidate review fix: enable bounded Zstandard preview for the exact Lichess November standard-rated archive; declare the pinned dependency, support the confirmed 8 MiB frame and safely reject oversized/invalid frames. Verified the real URL with a capped sample and all 108 Python tests. No original environment changes.

@@ -20,6 +20,9 @@ if "validate_streamed_game" not in globals():
 
 MIB=1024*1024
 RANGE_BLOCK=64*1024
+# Explicit finite byte ceiling, verified with the pinned Python zstandard wheel.
+# Official Lichess monthly archives may use 8 MiB windows.
+ZSTD_MAX_WINDOW=16*MIB
 
 
 class ArchiveLimit(ValueError):
@@ -75,13 +78,15 @@ def archive_request(url,headers=None):
 
 class BudgetReader(io.RawIOBase):
     """Read bounded bytes; raising at a cap prevents treating a partial PGN as complete."""
-    def __init__(self,source,limit,label):
-        super().__init__();self.source=source;self.limit=limit;self.used=0;self.label=label
+    def __init__(self,source,limit,label,decode_errors=()):
+        super().__init__();self.source=source;self.limit=limit;self.used=0;self.label=label;self.decode_errors=decode_errors
     def readable(self):return True
     def readinto(self,buf):
         if self.used>=self.limit:raise ArchiveLimit(self.label+" reached.")
         n=min(len(buf),self.limit-self.used)
-        chunk=self.source.read(n)
+        try:chunk=self.source.read(n)
+        except self.decode_errors as exc:
+            raise ValueError("Zstandard data is invalid or exceeds the safe 16 MiB compression window limit.") from exc
         if not chunk:return 0
         if len(chunk)>n:raise ValueError("Source returned more bytes than requested.")
         buf[:len(chunk)]=chunk;self.used+=len(chunk)
@@ -181,9 +186,9 @@ def open_archive_text(source,stack,opener=None):
         if format=="pgn":payload=compressed
         elif format=="gzip":payload=stack.enter_context(gzip.GzipFile(fileobj=compressed,mode="rb"))
         elif format=="zstd":
-            payload=stack.enter_context(zstandard.ZstdDecompressor(max_window_size=131072).stream_reader(compressed,read_across_frames=True,closefd=False))
+            payload=stack.enter_context(zstandard.ZstdDecompressor(max_window_size=ZSTD_MAX_WINDOW).stream_reader(compressed,read_across_frames=True,closefd=False))
         else:raise ValueError("Unsupported archive format.")
-    expanded=stack.enter_context(io.BufferedReader(BudgetReader(payload,expanded_cap,"Expanded PGN byte budget")))
+    expanded=stack.enter_context(io.BufferedReader(BudgetReader(payload,expanded_cap,"Expanded PGN byte budget",decode_errors=(zstandard.ZstdError,) if format=="zstd" else ())))
     return stack.enter_context(io.TextIOWrapper(expanded,encoding="utf-8-sig",errors="strict"))
 
 
