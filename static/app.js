@@ -1,5 +1,5 @@
 const APP_VERSION = "5.0";
-const RELEASE_CANDIDATE = true;
+const RELEASE_CANDIDATE = false;
 
 const PIECES = {
   P: "/static/pieces/chessnut/wP.svg",

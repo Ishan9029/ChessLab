@@ -29,6 +29,7 @@ Versions identify **usable, locally verified milestones**. Minor releases (1.1 â
 | 4.2 | v4.2 | Public Hugging Face data sources: bounded real API preview, column mapping and streamed notebook input |
 | 4.3 | v4.3 | Direct public PGN and compressed archive links: bounded notebook streaming, ZIP range access and optional no-training source probe |
 | 4.4 | v4.4 | Bounded official Lichess archive preview in Data, sample statistics and cleaned export without full download |
+| 5.0 | v5.0 | Obsidian premium interface, accessible board and material records, editable full-screen Studio, reliable auto arrange, verified notebook/path and archive fixes |
 
 For implementation rationale, test evidence and limitations see [Development journal](docs/DEVELOPMENT_JOURNAL.md). For components, data flow and how to contribute safely see [Architecture and contributor guide](docs/ARCHITECTURE.md).
 
@@ -55,10 +56,10 @@ For implementation rationale, test evidence and limitations see [Development jou
 ## Version 3.2
 - Read notes beside any version: changes, rationale, validation, limitations, previous release and actual Git diff summary. No release switching required.
 
-## Unreleased candidate: 5.0
+## Version 5.0
 
-Design candidate only. New Obsidian visual system, grouped responsive navigation, compact research workspaces, licensed vector chess pieces and locally hosted fonts. The latest immutable release remains 4.4; no 5.0 tag, merge or release until owner approval following verified preview.
+Owner-approved premium redesign: Obsidian visual system, grouped responsive navigation, compact research workspaces, licensed vector chess pieces and locally hosted fonts. The final release is gated on complete local verification.
 
-- Candidate review fix: enable bounded Zstandard preview for the exact Lichess November standard-rated archive; declare the pinned dependency, support the confirmed 8 MiB frame and safely reject oversized/invalid frames. Verified the real URL with a capped sample and all 108 Python tests. No original environment changes.
+- Review fix: enable bounded Zstandard preview for the exact Lichess November standard-rated archive; declare the pinned dependency, support the confirmed 8 MiB frame and safely reject oversized/invalid frames. Verified the real URL with a capped sample and all 108 Python tests. No original environment changes.
 
 - Review refinements: visible evaluation strip, actual captures and net material advantage, reliable auto arrange, editable full-screen canvas with collapsible panels, quoted Windows PGN path handling, and venv-only launchers with isolated dependencies.
