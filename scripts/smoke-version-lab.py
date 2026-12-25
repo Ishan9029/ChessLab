@@ -82,7 +82,7 @@ def run():
                 shot("version-lab-notes.png")
                 js("Array.from(document.querySelectorAll('.notes-action')).find(x=>x.textContent==='Read previous notes').click()")
                 previous=listing["versions"][1]["version"][1:]
-                wait(lambda:js("document.getElementById('notes-title').textContent.includes("+json.dumps(previous)+")"))
+                wait(lambda:js("document.getElementById('notes-title').textContent.includes("+json.dumps(previous)+") && document.getElementById('notes-content').textContent.includes('Evidence') && !document.getElementById('notes-content').textContent.includes('Reading local release history')"))
                 assert js("document.getElementById('preview').src")==before
                 call("Emulation.setDeviceMetricsOverride",{"width":390,"height":844,"deviceScaleFactor":1,"mobile":True})
                 assert js("document.getElementById('notes-dialog').getBoundingClientRect().right<=innerWidth")
