@@ -39,7 +39,7 @@ const state = {
     colors: "a_white",
   },
   trainingSpec:null,trainingCatalog:null,trainingValidation:null,trainingTab:"workflow",trainingSelected:null,trainingBusy:false,trainingExporting:false,trainingEpoch:0,trainingError:"",trainingMessage:"",notebook:null,notebookIndex:0,notebookName:"",
-  graphSpec:null,graphOps:{},graphTemplates:[],graphLibrary:[],graphAnalysis:null,graphSelected:null,graphConnect:null,graphSaved:null,graphParent:null,graphTemplate:"blank",graphBusy:false,graphSaving:false,graphEpoch:0,graphError:"",
+  graphViewportZoom:1, graphSpec:null,graphOps:{},graphTemplates:[],graphLibrary:[],graphAnalysis:null,graphSelected:null,graphConnect:null,graphSaved:null,graphParent:null,graphTemplate:"blank",graphBusy:false,graphSaving:false,graphEpoch:0,graphError:"",
   studioDesign:{name:"SONOX Small",channels:128,blocks:10,parent_id:null}, studioTemplates:[], studioDesigns:[], studioAnalysis:null, studioStage:"trunk", studioParent:null, studioSaved:null, studioEpoch:0, studioBusy:false, studioSaving:false, studioError:"",
   game: null,
   gamePaint: null, gamePending: null, gameFlip: null, spectatorPaint: null, benchmarkRequest: 0,
@@ -157,7 +157,7 @@ function nav() {
     ["Studio","goGraph()","graph"],["Training","goTraining()","training"],["History","goHistory()","history"]
   ];
   const active=state.view==="studio"?"graph":state.view==="replay"?"history":state.view;
-  return `<header class="topbar research-nav"><button class="brand research-brand" onclick="goHome()" aria-label="ChessLab home"><span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="5" width="22" height="22" rx="5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9 16h14M16 9v14M9 9l14 14" stroke="currentColor" stroke-width="1.3" opacity=".8"/><circle cx="9" cy="9" r="2.4" fill="currentColor"/><circle cx="23" cy="23" r="2.4" fill="currentColor"/><circle cx="16" cy="16" r="3" fill="currentColor"/></svg></span><span class="brand-word">Chess<span>Lab</span></span><small class="version-tag">v3.3</small></button>
+  return `<header class="topbar research-nav"><button class="brand research-brand" onclick="goHome()" aria-label="ChessLab home"><span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="5" width="22" height="22" rx="5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9 16h14M16 9v14M9 9l14 14" stroke="currentColor" stroke-width="1.3" opacity=".8"/><circle cx="9" cy="9" r="2.4" fill="currentColor"/><circle cx="23" cy="23" r="2.4" fill="currentColor"/><circle cx="16" cy="16" r="3" fill="currentColor"/></svg></span><span class="brand-word">Chess<span>Lab</span></span><small class="version-tag">v3.4</small></button>
   <nav aria-label="Main navigation">${items.map(([label,action,view])=>`<button class="ghost nav-item ${active===view?"nav-current":""}" onclick="${action}" ${active===view?'aria-current="page"':""}>${label}</button>`).join("")}</nav></header>`;
 }
 
@@ -1375,7 +1375,7 @@ window.graphTemplate=id=>{
   if(state.graphSaving)return;
   const item=state.graphTemplates.find(t=>t.id===id);if(!item)return;
   if(state.graphSpec?.nodes.length&&!state.graphSaved&&!confirm("Replace the unsaved canvas with this template?")){renderGraph();return;}
-  state.graphSpec=graphCopy(item.graph);state.graphSelected=state.graphSpec.nodes[0]?.id||null;
+  resetGraphViewport();state.graphSpec=graphCopy(item.graph);state.graphSelected=state.graphSpec.nodes[0]?.id||null;
   state.graphConnect=null;state.graphSaved=null;state.graphTemplate=id;state.graphParent=null;graphChanged();
 };
 window.graphSelect=id=>{state.graphSelected=id;renderGraph();};
@@ -1435,7 +1435,7 @@ window.graphOpen=id=>{
   if(state.graphSaving)return;
   if(state.graphSpec?.nodes.length&&!state.graphSaved&&!confirm("Replace the unsaved canvas with this saved revision?"))return;
   const record=state.graphLibrary.find(r=>r.id===id);if(!record)return;
-  state.graphSpec=graphCopy(record.graph);state.graphSpec.parent_id=record.id;
+  resetGraphViewport();state.graphSpec=graphCopy(record.graph);state.graphSpec.parent_id=record.id;
   state.graphSaved=record;state.graphParent=record;state.graphAnalysis=record.analysis;state.graphSelected=record.graph.nodes[0]?.id||null;
   state.graphTemplate=null;state.graphConnect=null;state.graphError="";renderGraph();
 };
@@ -1454,10 +1454,81 @@ window.graphAutoLayout=()=>{
   if(state.graphSaving)return;
   state.graphSpec.layout={};state.graphSaved=null;renderGraph();
 };
+function graphScale(canvas) {
+  return canvas.getBoundingClientRect().width/Math.max(1,canvas.offsetWidth) || 1;
+}
+function graphSizeCanvas(){
+  const canvas=document.getElementById("graph-canvas"),vp=app.querySelector(".graph-viewport");
+  if(!canvas||!vp)return;
+  const width=Math.max(vp.clientWidth,Number(canvas.dataset.minWidth)||0);
+  if(width>0&&canvas.style.width!==width+"px")canvas.style.width=width+"px";
+}
+function resetGraphViewport(){
+  state.graphViewportZoom=1;
+  const vp=app.querySelector(".graph-viewport");if(vp){vp.scrollLeft=0;vp.scrollTop=0;}
+}
+function graphSetZoom(value,center=true){
+  const canvas=document.getElementById("graph-canvas"),vp=app.querySelector(".graph-viewport");
+  if(!canvas||!vp)return;
+  const old=graphScale(canvas),x=(vp.scrollLeft+vp.clientWidth/2)/old,y=(vp.scrollTop+vp.clientHeight/2)/old;
+  state.graphViewportZoom=Math.max(.25,Math.min(1.75,Math.round(value*100)/100));
+  canvas.style.zoom=state.graphViewportZoom;
+  const next=graphScale(canvas);
+  if(center){vp.scrollLeft=x*next-vp.clientWidth/2;vp.scrollTop=y*next-vp.clientHeight/2;}
+  const label=document.getElementById("graph-zoom-label");
+  if(label)label.textContent=Math.round(state.graphViewportZoom*100)+"%";
+  graphDrawEdges();graphDrawMap();
+}
+window.graphZoom=delta=>graphSetZoom(state.graphViewportZoom+delta);
+window.graphZoomReset=()=>graphSetZoom(1);
+window.graphFit=()=>{
+  const canvas=document.getElementById("graph-canvas"),vp=app.querySelector(".graph-viewport");
+  if(!canvas||!vp)return;
+  const maxHeight=parseFloat(getComputedStyle(vp).maxHeight)||vp.clientHeight;
+  graphSetZoom(Math.min(1,vp.clientWidth/Math.max(1,canvas.offsetWidth),maxHeight/Math.max(1,canvas.offsetHeight))-.01,false);
+  vp.scrollLeft=0;vp.scrollTop=0;graphDrawMap();
+};
+window.graphFocusLayer=id=>{
+  if(!graphNode(id))return;
+  state.graphSelected=id;renderGraph();
+  const vp=app.querySelector(".graph-viewport"),card=document.querySelector('[data-graph-node="'+CSS.escape(id)+'"]');
+  if(!vp||!card)return;
+  const r=card.getBoundingClientRect(),v=vp.getBoundingClientRect();
+  vp.scrollLeft+=r.left-v.left+(r.width-vp.clientWidth)/2;
+  vp.scrollTop+=r.top-v.top+(r.height-vp.clientHeight)/2;
+  graphDrawMap();
+  document.getElementById("graph-find-layer")?.focus({preventScroll:true});
+};
+function graphDrawMap(){
+  const canvas=document.getElementById("graph-canvas"),vp=app.querySelector(".graph-viewport"),map=document.getElementById("graph-minimap");
+  if(!canvas||!vp||!map)return;
+  const scale=graphScale(canvas),base=canvas.getBoundingClientRect(),w=Math.max(1,canvas.offsetWidth),h=Math.max(1,canvas.offsetHeight);
+  map.setAttribute("viewBox",`0 0 ${w} ${h}`);
+  const nodes=[...canvas.querySelectorAll("[data-graph-node]")].map(card=>{
+    const r=card.getBoundingClientRect();
+    return `<rect x="${(r.left-base.left)/scale}" y="${(r.top-base.top)/scale}" width="${r.width/scale}" height="${r.height/scale}" rx="7" fill="${card.dataset.graphNode===state.graphSelected?"#ff987e":"#7b9ab9"}"/>`;
+  });
+  map.innerHTML=`<rect width="${w}" height="${h}" fill="#0c1929"/>${nodes.join("")}<rect x="${vp.scrollLeft/scale}" y="${vp.scrollTop/scale}" width="${Math.min(w,vp.clientWidth/scale)}" height="${Math.min(h,vp.clientHeight/scale)}" fill="#ff987e17" stroke="#ff987e" vector-effect="non-scaling-stroke" stroke-width="1.5"/>`;
+}
+function bindGraphViewport(vp){
+  const map=document.getElementById("graph-minimap");
+  vp.addEventListener("scroll",graphDrawMap,{passive:true});
+  if(!map)return;
+  map.addEventListener("click",ev=>{
+    const ctm=map.getScreenCTM();if(!ctm)return;
+    const point=new DOMPoint(ev.clientX,ev.clientY).matrixTransform(ctm.inverse());
+    const canvas=document.getElementById("graph-canvas"),scale=graphScale(canvas);
+    vp.scrollLeft=point.x*scale-vp.clientWidth/2;vp.scrollTop=point.y*scale-vp.clientHeight/2;graphDrawMap();
+  });
+  map.addEventListener("keydown",ev=>{
+    const moves={ArrowUp:[0,-100],ArrowDown:[0,100],ArrowLeft:[-100,0],ArrowRight:[100,0]};
+    if(!moves[ev.key])return;ev.preventDefault();vp.scrollLeft+=moves[ev.key][0];vp.scrollTop+=moves[ev.key][1];graphDrawMap();
+  });
+}
 function graphPositions(canvas){
-  const base=canvas.getBoundingClientRect(),result={};
+  const base=canvas.getBoundingClientRect(),scale=graphScale(canvas),result={};
   for(const card of canvas.querySelectorAll("[data-graph-node]")){
-    const r=card.getBoundingClientRect();result[card.dataset.graphNode]={x:Math.max(0,Math.round(r.left-base.left-canvas.clientLeft)),y:Math.max(0,Math.round(r.top-base.top-canvas.clientTop))};
+    const r=card.getBoundingClientRect();result[card.dataset.graphNode]={x:Math.max(0,Math.round((r.left-base.left)/scale-canvas.clientLeft)),y:Math.max(0,Math.round((r.top-base.top)/scale-canvas.clientTop))};
   }
   return result;
 }
@@ -1468,14 +1539,14 @@ function bindGraphMovement(canvas){
     const handle=ev.target.closest(".graph-move-handle");
     if(!handle||ev.button!==0||!ev.isPrimary||state.graphSaving)return;
     const card=handle.closest("[data-graph-node]"),base=canvas.getBoundingClientRect();
-    drag={card,handle,id:card.dataset.graphNode,pointer:ev.pointerId,x:ev.clientX,y:ev.clientY,baseLeft:base.left,baseTop:base.top,positions:graphPositions(canvas),dx:0,dy:0};
+    drag={card,handle,id:card.dataset.graphNode,pointer:ev.pointerId,x:ev.clientX,y:ev.clientY,baseLeft:base.left,baseTop:base.top,scale:graphScale(canvas),positions:graphPositions(canvas),dx:0,dy:0};
     try{handle.setPointerCapture(ev.pointerId);}catch{}
   });
   canvas.addEventListener("pointermove",ev=>{
     if(!drag||drag.pointer!==ev.pointerId)return;
     const base=canvas.getBoundingClientRect(),p=drag.positions[drag.id];
-    drag.dx=clamp(p.x+ev.clientX-drag.x+drag.baseLeft-base.left)-p.x;
-    drag.dy=clamp(p.y+ev.clientY-drag.y+drag.baseTop-base.top)-p.y;
+    drag.dx=clamp(p.x+(ev.clientX-drag.x+drag.baseLeft-base.left)/drag.scale)-p.x;
+    drag.dy=clamp(p.y+(ev.clientY-drag.y+drag.baseTop-base.top)/drag.scale)-p.y;
     drag.card.classList.add("graph-moving");
     drag.card.style.transform=`translate(${drag.dx}px,${drag.dy}px)`;
     graphDrawEdges();
@@ -1506,9 +1577,9 @@ function bindGraphMovement(canvas){
 function graphDrawEdges(){
   const canvas=document.querySelector(".graph-canvas"),svg=document.getElementById("graph-edges");
   if(!canvas||!svg||!state.graphSpec)return;
-  const rect=canvas.getBoundingClientRect();
-  svg.setAttribute("viewBox",`0 0 ${rect.width} ${rect.height}`);
-  svg.setAttribute("width",rect.width);svg.setAttribute("height",rect.height);
+  const rect=canvas.getBoundingClientRect(),scale=graphScale(canvas);
+  svg.setAttribute("viewBox",`0 0 ${rect.width/scale} ${rect.height/scale}`);
+  svg.setAttribute("width",rect.width/scale);svg.setAttribute("height",rect.height/scale);
   let html='<defs><marker id="graph-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#8896bd"/></marker></defs>';
   const traceSet=new Set(),visitedUp=new Set(),visitedDown=new Set();
   const byId=new Map(state.graphSpec.nodes.map(n=>[n.id,n]));
@@ -1520,12 +1591,12 @@ function graphDrawEdges(){
   for(const target of state.graphSpec.nodes)for(const source of target.inputs){
     const s=canvas.querySelector('[data-graph-node="'+CSS.escape(source)+'"]'),t=canvas.querySelector('[data-graph-node="'+target.id+'"]');
     if(!s||!t)continue;
-    const a=s.getBoundingClientRect(),b=t.getBoundingClientRect(),x=a.left+a.width/2-rect.left,y=a.bottom-rect.top,xx=b.left+b.width/2-rect.left,yy=b.top-rect.top;
+    const a=s.getBoundingClientRect(),b=t.getBoundingClientRect(),x=(a.left+a.width/2-rect.left)/scale,y=(a.bottom-rect.top)/scale,xx=(b.left+b.width/2-rect.left)/scale,yy=(b.top-rect.top)/scale;
     const curve=Math.max(20,Math.abs(yy-y)*.5),path=`M${x} ${y} C${x} ${y+curve},${xx} ${yy-curve},${xx} ${yy}`,trace=traceSet.has(source+">"+target.id);
     html+=`<path d="${path}" fill="none" stroke="${trace?"#ff987e":"#789abe"}" stroke-width="${trace?2.0:1.6}" marker-end="url(#graph-arrow)"/>`;
     if(trace&&animated++<16)html+=`<path class="graph-edge-trace" d="${path}" fill="none" aria-hidden="true"/>`;
   }
-  svg.innerHTML=html;
+  svg.innerHTML=html;graphDrawMap();
 }
 function graphDepth(node,visit=new Set(),memo=new Map()){
   if(memo.has(node.id))return memo.get(node.id);
@@ -1575,7 +1646,8 @@ function renderGraph(){
     <aside class="graph-palette"><h2>Layer library</h2><p>Choose a layer. It branches from the selected node, or starts unconnected.</p><label for="graph-add-kind">Add layer</label><select id="graph-add-kind">${groups.map(g=>`<optgroup label="${escapeHTML(g)}">${Object.entries(ops).filter(([k,o])=>o.group===g).map(([k,o])=>`<option value="${k}">${escapeHTML(o.label)}</option>`).join("")}</optgroup>`).join("")}</select><button class="primary" onclick="graphAdd(document.getElementById('graph-add-kind').value)">+ Add layer</button><div class="graph-library-list">${groups.map(g=>`<details ${g==="Sources"||g==="Core"?"open":""}><summary>${escapeHTML(g)}</summary>${Object.entries(ops).filter(([k,o])=>o.group===g).map(([k,o])=>`<button draggable="true" data-add-kind="${k}" onclick="graphAdd('${k}')">＋ ${escapeHTML(o.label)}</button>`).join("")}</details>`).join("")}</div></aside>
     <section class="graph-center"><div class="graph-panel-head"><div><div class="eyebrow">ARCHITECTURE CANVAS</div><h2>${escapeHTML(spec.name)}</h2></div><div class="graph-layout-controls"><span class="studio-pill">${manual?"Free layout":"Auto layout"}</span><button class="ghost" onclick="graphAutoLayout()" ${!manual?"disabled":""}>Auto arrange</button></div></div>
     <div class="graph-connect-note">${source?`<strong>Connecting from ${escapeHTML(source.label||ops[source.kind]?.label||source.id)}.</strong> Click another layer’s IN port. Single-input connections replace the current input. <button class="ghost" onclick="graphConnectFrom('${source.id}')">Cancel</button>`:"Drag a layer by its Move handle to position it. Click OUT then another layer’s IN to wire them together. Luminous paths trace the selected layer, not running training."}</div>
-    <div class="graph-viewport"><div class="graph-canvas ${manual?"graph-manual":""}" id="graph-canvas" ${manual?`style="width:max(100%,${manualW}px);min-height:${manualH}px"`:""}><svg id="graph-edges" aria-hidden="true"></svg>${manual?spec.nodes.map(graphCard).join(""):rows.size?Array.from(rows.entries()).sort((x,y)=>x[0]-y[0]).map(([depth,list])=>`<div class="graph-row">${list.map(graphCard).join("")}</div>`).join(""):`<div class="graph-empty"><h3>Your canvas is empty.</h3><p>Add an input tensor, then build the architecture one block at a time.</p><button class="primary" onclick="graphAdd('input')">+ Add input</button></div>`}</div></div>
+    <div class="graph-navigation"><div class="graph-nav-actions"><div class="eyebrow">CANVAS NAVIGATION</div><div class="graph-zoom-controls"><button class="ghost" onclick="graphZoom(-.15)" aria-label="Zoom out">-</button><output id="graph-zoom-label">${Math.round(state.graphViewportZoom*100)}%</output><button class="ghost" onclick="graphZoom(.15)" aria-label="Zoom in">+</button><button class="ghost" onclick="graphFit()">Fit</button><button class="ghost" onclick="graphZoomReset()">100%</button></div><label for="graph-find-layer">Jump to layer</label><select id="graph-find-layer" onchange="graphFocusLayer(this.value)"><option value="">Choose layer</option>${spec.nodes.map((node,i)=>`<option value="${node.id}" ${node.id===state.graphSelected?"selected":""}>${i+1}. ${escapeHTML(node.label||ops[node.kind]?.label||node.kind)}</option>`).join("")}</select></div><div class="graph-map-panel"><small>OVERVIEW</small><svg id="graph-minimap" tabindex="0" role="group" aria-label="Architecture minimap, click or use arrow keys to navigate" preserveAspectRatio="xMidYMid meet"></svg><small>Click map to navigate</small></div></div>
+    <div class="graph-viewport" tabindex="0" aria-label="Scrollable architecture canvas"><div class="graph-canvas ${manual?"graph-manual":""}" id="graph-canvas" data-min-width="${manualW}" style="zoom:${state.graphViewportZoom};${manual?`min-height:${manualH}px`:""}"><svg id="graph-edges" aria-hidden="true"></svg>${manual?spec.nodes.map(graphCard).join(""):rows.size?Array.from(rows.entries()).sort((x,y)=>x[0]-y[0]).map(([depth,list])=>`<div class="graph-row">${list.map(graphCard).join("")}</div>`).join(""):`<div class="graph-empty"><h3>Your canvas is empty.</h3><p>Add an input tensor, then build the architecture one block at a time.</p><button class="primary" onclick="graphAdd('input')">+ Add input</button></div>`}</div></div>
     ${a?.errors.length?`<details class="graph-errors" open><summary>${a.errors.length} validation message(s)</summary><ul>${a.errors.slice(0,20).map(e=>`<li>${e.node?escapeHTML(graphNode(e.node)?.label||ops[graphNode(e.node)?.kind]?.label||e.node)+": ":""}${escapeHTML(e.message)}</li>`).join("")}</ul></details>`:""}
     <p class="graph-foot">Shape inference is static and excludes batch; supported operators are declarative. No weights are created. A chess encoder, training and engine adapter are separate steps.</p>
     </section>
@@ -1598,9 +1670,9 @@ function renderGraph(){
   document.querySelectorAll("[data-add-kind]").forEach(b=>b.ondragstart=e=>e.dataTransfer.setData("text/plain",b.dataset.addKind));
   const canvas=document.getElementById("graph-canvas");
   bindGraphMovement(canvas);
-  const nextViewport=app.querySelector(".graph-viewport");if(nextViewport){nextViewport.scrollLeft=viewportX;nextViewport.scrollTop=viewportY;}
+  const nextViewport=app.querySelector(".graph-viewport");if(nextViewport){graphSizeCanvas();nextViewport.scrollLeft=viewportX;nextViewport.scrollTop=viewportY;bindGraphViewport(nextViewport);}
   canvas.ondragover=e=>e.preventDefault();canvas.ondrop=e=>{e.preventDefault();const kind=e.dataTransfer.getData("text/plain");if(Object.hasOwn(ops,kind))graphAdd(kind);};
-  graphResize=new ResizeObserver(()=>graphDrawEdges());graphResize.observe(canvas);
+  graphResize=new ResizeObserver(()=>{graphSizeCanvas();graphDrawEdges();});graphResize.observe(canvas);if(nextViewport)graphResize.observe(nextViewport);
   requestAnimationFrame(graphDrawEdges);
 }
 

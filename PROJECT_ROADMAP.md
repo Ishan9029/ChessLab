@@ -114,3 +114,6 @@ Training new models, public arbitrary-binary execution, publishing private weigh
 
 ## Benchmark evidence and continuous improvement - 25 December 2026
 - v3.3 adds full recorded-game PGN replay and descriptive per-color/fully-scored-pair metrics. Existing feature regression suite rechecked; see journal for specific coverage. Future: controlled opening suites, repeatable run configurations, uncertainty and reference engine diagnostics; evaluate graph viewport zoom/minimap and safe architecture editing ergonomics. Continuous improvement should be evidence-led, preserve old releases, and prioritize meaningful user workflows over cosmetic churn.
+
+## Graph navigation - 25 December 2026
+- v3.4 adds view-only zoom, fit/reset, layer focus and minimap, validated on desktop and mobile. Next work includes richer diagnostics and precise researcher workflows; further visual editor improvements should focus on undo/redo, complex graph organization and safe editing. Development proceeds in owner-started active sessions, not a daily routine.

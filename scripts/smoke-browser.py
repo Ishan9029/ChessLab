@@ -359,8 +359,24 @@ def run():
                 wait_for(lambda:js("document.getElementById('graph-valid').textContent==='Valid graph'"))
                 assert js("document.querySelectorAll('#graph-edges path').length")>=7
 
+                # View navigation changes the screen only, not tensor calculations.
+                original_total=js("document.getElementById('graph-total').textContent")
+                js("document.querySelector('button[onclick=\"graphFit()\"]').click()")
+                assert int(js("document.getElementById('graph-zoom-label').textContent.replace('%','')")) < 100
+                assert js("document.querySelectorAll('#graph-minimap rect').length") == 9
+                js("document.querySelector('.graph-navigation').scrollIntoView({block:'center'})")
+                shot("preview-graph-fit.png")
+                js("document.querySelector('button[onclick=\"graphZoomReset()\"]').click()")
+                js("document.getElementById('graph-minimap').dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:document.getElementById('graph-minimap').getBoundingClientRect().x+document.getElementById('graph-minimap').getBoundingClientRect().width/2,clientY:document.getElementById('graph-minimap').getBoundingClientRect().bottom-4}))")
+                assert js("document.querySelector('.graph-viewport').scrollTop")>0
+                js("document.getElementById('graph-find-layer').value="+json.dumps(out)+";document.getElementById('graph-find-layer').dispatchEvent(new Event('change'))")
+                assert js("document.querySelector('.graph-selected').dataset.graphNode")==out
+                assert js("document.querySelector('.graph-viewport').scrollTop")>0
+                js("document.getElementById('graph-find-layer').value="+json.dumps(conv)+";document.getElementById('graph-find-layer').dispatchEvent(new Event('change'))")
+                assert js("document.getElementById('graph-total').textContent")==original_total
+
                 # Move a real block using a mouse gesture; this must not change the graph fingerprint.
-                js("document.querySelector('.graph-canvas').scrollIntoView({block:'start'})")
+                js("document.querySelector('[data-graph-node='+JSON.stringify("+json.dumps(conv)+")+'] .graph-move-handle').scrollIntoView({block:'center'})")
                 point=js("(()=>{const r=document.querySelector('[data-graph-node='+JSON.stringify("+json.dumps(conv)+")+'] .graph-move-handle').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()")
                 call("Input.dispatchMouseEvent",{"type":"mousePressed","button":"left","buttons":1,**point})
                 call("Input.dispatchMouseEvent",{"type":"mouseMoved","button":"left","buttons":1,"x":point["x"]+100,"y":point["y"]+30})
@@ -369,6 +385,19 @@ def run():
                 assert js("document.getElementById('graph-valid').textContent==='Valid graph'")
                 moved_x=js("parseInt(document.querySelector('[data-graph-node='+JSON.stringify("+json.dumps(conv)+")+']').style.left)")
                 assert moved_x>100
+                # At 115%, 46 on-screen pixels must mean approximately 40 layout pixels.
+                js("document.querySelector('button[aria-label=\"Zoom in\"]').click()")
+                assert js("document.getElementById('graph-zoom-label').textContent")=="115%"
+                js("document.querySelector('[data-graph-node='+JSON.stringify("+json.dumps(conv)+")+'] .graph-move-handle').scrollIntoView({block:'center'})")
+                point=js("(()=>{const r=document.querySelector('[data-graph-node='+JSON.stringify("+json.dumps(conv)+")+'] .graph-move-handle').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()")
+                call("Input.dispatchMouseEvent",{"type":"mousePressed","button":"left","buttons":1,**point})
+                call("Input.dispatchMouseEvent",{"type":"mouseMoved","button":"left","buttons":1,"x":point["x"]+46,"y":point["y"]})
+                call("Input.dispatchMouseEvent",{"type":"mouseReleased","button":"left","buttons":0,"x":point["x"]+46,"y":point["y"]})
+                scaled_x=js("parseInt(document.querySelector('[data-graph-node='+JSON.stringify("+json.dumps(conv)+")+']').style.left)")
+                assert abs(scaled_x-moved_x-40)<=2,(scaled_x,moved_x)
+                moved_x=scaled_x
+                assert js("document.getElementById('graph-zoom-label').textContent")=="115%"
+                js("document.querySelector('button[onclick=\"graphZoomReset()\"]').click()")
                 # Keyboard reposition is also available on the move handle.
                 js("document.querySelector('[data-graph-node='+JSON.stringify("+json.dumps(conv)+")+'] .graph-move-handle').focus()")
                 call("Input.dispatchKeyEvent",{"type":"keyDown","key":"ArrowRight","code":"ArrowRight","windowsVirtualKeyCode":39})
@@ -402,6 +431,10 @@ def run():
                         js("window.scrollTo(0,0)");shot("preview-graph-mobile.png")
                 call("Emulation.setDeviceMetricsOverride", {"width":390,"height":844,"deviceScaleFactor":1,"mobile":True})
                 call("Emulation.setTouchEmulationEnabled", {"enabled":True,"maxTouchPoints":1})
+                js("document.querySelector('button[onclick=\"graphFit()\"]').click()")
+                js("document.querySelector('.graph-navigation').scrollIntoView({block:'center'})")
+                shot("preview-graph-fit-mobile.png")
+                js("document.querySelector('button[onclick=\"graphZoomReset()\"]').click()")
                 js("document.querySelector('.graph-move-handle').scrollIntoView({block:'center'})")
                 pt=js("(()=>{const r=document.querySelector('.graph-move-handle').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()")
                 call("Input.dispatchTouchEvent", {"type":"touchStart","touchPoints":[pt]})

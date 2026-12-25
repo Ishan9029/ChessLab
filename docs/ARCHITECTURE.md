@@ -91,3 +91,6 @@ Each version has a separate Notes button; GET /api/release-notes/{version} retur
 
 ### Benchmark evidence (v3.3)
 GET /api/benchmarks/{run_id}/games/{game_number}/replay parses the stored game PGN into legal FEN/SAN/UCI snapshots, checks the recorded ply count and final FEN where available, and returns only recorded positions. It does not launch an engine or change run data. Benchmark detail responses derive per-color score and complete-pair coverage from actual outcomes. The replay panel is separate from the live spectator and appears for recorded games when the run is no longer active. Existing JSON manifests and PGN exports remain compatible.
+
+### Graph viewport (v3.4)
+The visual canvas now has a bounded internally scrollable viewport, layout-aware zoom, fit/reset, layer jump and interactive overview map. Viewport zoom and scroll do not enter the saved graph or architecture fingerprint. Screen-to-layout transforms normalize pointer movement and SVG connector coordinates at the current scale. Node positions remain logical pixels.
