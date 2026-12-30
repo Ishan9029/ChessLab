@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.3 — tactical diagnostics
+
+- Added eight exact mate-in-one positions across four mirrored motifs, independent presets, per-position outcomes, replay and JSON evidence.
+- Retained the public shared-engine scheduler and nonblocking regular play. Public diagnostic runs have quick presets and a bounded runtime.
+- Previous 1.2 hosted release preserved as v1.2-hosted; its real paired benchmark and concurrent play passed on Render.
+- Local QA: 29 Python regressions, two JavaScript checks, full and hosted desktop/mobile browser workflows; two 8/8 real Stockfish diagnostics with no illegal/error results per mode, and verified evidence replay.
+
 ## v1.2 — paired benchmark lab
 
 - Real paired benchmark jobs alternate colors; retain result counts, observed latency, SHA-256 artifacts, PGN and JSON manifests.

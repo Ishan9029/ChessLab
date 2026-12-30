@@ -288,3 +288,12 @@ select, input[type=text] {
 .manifest-competitor p{font-size:12px;color:var(--muted);margin-bottom:8px}
 .manifest-competitor code{font-size:11px;overflow-wrap:anywhere;color:#b1d4a4}
 @media(max-width:700px){.benchmark-charts{grid-template-columns:1fr}}
+
+.diag-suite{display:flex;gap:16px;justify-content:space-between;align-items:center;background:#17221a;border:1px solid #405343;border-radius:12px;padding:18px;margin-bottom:18px}
+.diag-suite h2{font-size:23px;margin:6px 0}.diag-suite p{font-size:13px;color:var(--muted);line-height:1.6}
+.diag-progress{display:flex;gap:12px;align-items:center}.diag-progress progress{flex:1;height:12px;accent-color:#acd993}
+.diag-motif{margin:16px 0}.diag-motif h3{margin-bottom:10px}.diag-motif-row{display:grid;grid-template-columns:minmax(0,1fr) 80px 80px;gap:8px;padding:9px 0;border-bottom:1px solid #405343;font-size:13px}
+.diag-position-list{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:16px 0}.diag-position-list button{text-align:left;min-width:0;line-height:1.4}.diag-position-list small{display:block;color:var(--muted);font-size:11px;margin-top:5px}.diag-position-list .selected{border:1px solid #b7cf9e}
+.diag-evidence{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:26px;margin-top:18px}.diag-evidence h3{font-size:16px;margin-bottom:10px}.diag-board{display:grid;grid-template-columns:repeat(8,1fr);width:min(100%,440px);aspect-ratio:1;border:3px solid #405343;border-radius:6px;overflow:hidden}.diag-square{aspect-ratio:1;display:grid;place-items:center;min-width:0}.diag-square img{width:94%;height:94%;object-fit:contain}.diag-dark{background:#78936b}.diag-light{background:#e8e4cd}.diag-highlight{box-shadow:inset 0 0 0 4px #f9bd5a}.diag-controls{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}.diag-controls button{font-size:12px}.diag-detail h2{margin:7px 0 10px}.diag-detail p{margin:7px 0;font-size:13px;line-height:1.6}.diag-outcome{border:1px solid #405343;background:#17221a;padding:12px;margin:9px 0;border-radius:9px}.diag-outcome small{color:var(--muted)}.diag-detail code{font-size:11px;overflow-wrap:anywhere;color:#b1d4a4}
+@media(max-width:700px){.diag-position-list{grid-template-columns:repeat(2,minmax(0,1fr))}.diag-evidence{grid-template-columns:1fr}.diag-suite{align-items:flex-start}.diag-motif-row{grid-template-columns:minmax(0,1fr) 55px 55px}}
+.diag-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}

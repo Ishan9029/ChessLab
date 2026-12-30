@@ -2,12 +2,12 @@
 
 **A chess AI research and development project.**
 
-[![Version 1.0](https://img.shields.io/badge/release-v1.2-396e53)](https://github.com/Ishan9029/ChessLab/tree/v1.2)
+[![Version 1.0](https://img.shields.io/badge/release-v1.3-396e53)](https://github.com/Ishan9029/ChessLab/tree/v1.3)
 [![Python](https://img.shields.io/badge/Python-3.11+-3776AB)](https://www.python.org/)
 
 ChessLab began as a browser-based chess arena for playing games, comparing chess engines and exploring the custom SONOX neural-network opponent. The longer-term goal is a unified visual workspace for designing, evaluating and improving chess AI models.
 
-## Version 1.2 — reproducible benchmark lab
+## Version 1.3 — tactical diagnostic suite
 
 | Feature | Description |
 | --- | --- |
@@ -18,10 +18,11 @@ ChessLab began as a browser-based chess arena for playing games, comparing chess
 | Pass and play | Two players share a browser-based chessboard. |
 | Position evaluation | Stockfish-powered evaluation bar when Stockfish is available. |
 | Benchmark lab | Paired, colour-balanced games, background progress, measured scores, latency, explicit excluded outcomes, and PGN/JSON manifests. |
+| Tactical diagnostics | Eight mate-in-one positions across four mirrored motifs; independently measured solved, missed, illegal and error outcomes, board replay and JSON evidence. |
 | Game history | Review game records and copy PGN. |
 | SONOX support | Load a local, compatible policy–value checkpoint and use Monte Carlo Tree Search. |
 
-The source for each historical version is preserved in [Git tags](https://github.com/Ishan9029/ChessLab/tags). The main branch includes release preparation and hosting compatibility changes; the original [v1.0](https://github.com/Ishan9029/ChessLab/tree/v1.0) [v1.1](https://github.com/Ishan9029/ChessLab/tree/v1.1) and [v1.2](https://github.com/Ishan9029/ChessLab/tree/v1.2) snapshots are unchanged.
+The source for each historical version is preserved in [Git tags](https://github.com/Ishan9029/ChessLab/tags). The main branch includes release preparation and hosting compatibility changes; the original [v1.0](https://github.com/Ishan9029/ChessLab/tree/v1.0) [v1.1](https://github.com/Ishan9029/ChessLab/tree/v1.1) [v1.2](https://github.com/Ishan9029/ChessLab/tree/v1.2) and [v1.3](https://github.com/Ishan9029/ChessLab/tree/v1.3) snapshots are unchanged.
 
 ## Quick start — local development
 
@@ -49,7 +50,7 @@ Engine binaries, checkpoints, private data, virtual environments and credentials
 
 **[Open the ChessLab demo](https://chesslab-avzx.onrender.com/)**. Deployments are manually triggered after verification; exact hosted commits are recorded in Git tags.
 
-The Docker-based, CPU-only deployment is designed for a small, free Render web service. It installs Stockfish, not the GPU-trained SONOX weights or proprietary engines. Unavailable engines are hidden in the public demo. It preserves play modes with no fixed game-count limit. The free CPU shares one Stockfish process across games, serializing searches to bound memory; response times can increase under load. Public benchmark runs share that engine and are limited to two paired games, up to 40 plies, quick strength presets and a 90-second time budget; larger experiments run locally. The history is shared and ephemeral. Use pseudonyms, not personal data. Idle services may sleep; games and saved records can disappear on restart or redeploy. This is a demonstration, not production multi-user infrastructure.
+The Docker-based, CPU-only deployment is designed for a small, free Render web service. It installs Stockfish, not the GPU-trained SONOX weights or proprietary engines. Unavailable engines are hidden in the public demo. It preserves play modes with no fixed game-count limit. The free CPU shares one Stockfish process across games, serializing searches to bound memory; response times can increase under load. Public benchmark runs share that engine and are limited to two paired games, up to 40 plies, quick strength presets and a 90-second time budget; larger experiments run locally. The diagnostic suite uses quick presets and a 70-second public time budget; both research tools share computation without globally blocking regular games. The history is shared and ephemeral. Use pseudonyms, not personal data. Idle services may sleep; games and saved records can disappear on restart or redeploy. This is a demonstration, not production multi-user infrastructure.
 
 For the full local experience, use the local setup above and supply your own models and engines.
 
@@ -72,6 +73,6 @@ tests/       Automated regression tests
 
 ## Development history
 
-ChessLab uses versioned Git snapshots, documented changes and regression tests before deployment. Version 1.0 establishes the game and engine foundation. Version 1.1 adds an inventory and independently configurable model comparison workspace. Version 1.2 adds paired benchmarks, results, artifact fingerprints and exportable manifests. Subsequent releases will expand diagnostics and model-design tools.
+ChessLab uses versioned Git snapshots, documented changes and regression tests before deployment. Version 1.0 establishes the game and engine foundation. Version 1.1 adds an inventory and independently configurable model comparison workspace. Version 1.2 adds paired benchmarks, results, artifact fingerprints and exportable manifests. Version 1.3 adds rule-verified tactical diagnostics and replayable position evidence. Subsequent releases will expand model-design tools.
 
 **Project:** Ishan Ahmad. Third-party engines and assets remain subject to their respective licenses. No additional software license is granted by this README.

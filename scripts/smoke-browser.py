@@ -152,6 +152,37 @@ def run():
                 wait_for(lambda: js("!!document.querySelector('.benchmark-metrics') && document.querySelector('.benchmark-result h2').textContent.indexOf('2 / 2')>=0"))
                 shot("preview-benchmark-results.png")
                 print("CPU-only benchmark smoke: two Stockfish games, colors balanced, truthful outcomes:", run["summary"])
+                js("document.querySelector('button[onclick=\"goDiagnostics()\"]').click()")
+                wait_for(lambda: js("!!document.querySelector('.diag-suite')"))
+                for side in ("A","B"):
+                    js(f"document.getElementById('benchEng{side}').value='stockfish'; document.getElementById('benchEng{side}').dispatchEvent(new Event('change'))")
+                    js(f"document.getElementById('benchLevel{side}').value='0'; document.getElementById('benchLevel{side}').dispatchEvent(new Event('change'))")
+                shot("preview-diagnostics.png")
+                js("document.querySelector('button[onclick=\"startDiagnostic()\"]').click()")
+                def diagnostic_finished():
+                    runs=json.loads(get(url+"/api/diagnostics"))["runs"]
+                    if not runs or runs[0]["status"] in ("queued","running"):return None
+                    return json.loads(get(url+"/api/diagnostics/"+runs[0]["id"]))
+                result=wait_for(diagnostic_finished,timeout=60)
+                assert result["status"]=="completed",result
+                assert len(result["positions"])==8
+                for side in ("a","b"):
+                    assert result["summary"][side]["tested"]==8
+                    assert result["summary"][side]["illegal"]==result["summary"][side]["error"]==0
+                wait_for(lambda: js("!!document.querySelector('.diag-board') && document.querySelector('.diag-progress strong').textContent.includes('8 / 8')"))
+                assert js("document.querySelectorAll('.diag-square').length")==64
+                js("document.querySelector('button[onclick=\"diagMode(\\'expected\\')\"]').click()")
+                assert js("document.querySelectorAll('.diag-highlight').length")==2
+                js("document.querySelector('button[onclick=\"diagSelect(1)\"]').click()")
+                assert js("document.querySelector('.diag-evidence h3').textContent.includes('black')")
+                shot("preview-diagnostic-results.png")
+                js("document.querySelector(\".diag-evidence\").scrollIntoView({block:\"center\"})")
+                shot("preview-diagnostic-replay.png")
+                call("Emulation.setDeviceMetricsOverride", {"width":390,"height":844,"deviceScaleFactor":1,"mobile":True})
+                assert js("document.documentElement.scrollWidth <= innerWidth")
+                shot("preview-diagnostic-mobile.png")
+                print("CPU-only diagnostic smoke: 8 positions per engine, verified replay, desktop/mobile:",result["summary"])
+
         finally:
             if browser is not None:
                 browser.terminate()
