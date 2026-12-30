@@ -151,9 +151,9 @@ function goHistory() {
 
 async function loadMeta() {
   const [eng, health] = await Promise.all([api("/api/engines"), api("/api/health")]);
-  state.engines = eng.engines || [];
-  state.timeControls = eng.timeControls || [];
   state.health = health;
+  state.engines = (eng.engines || []).filter(e => !health.publicDemo || e.available);
+  state.timeControls = eng.timeControls || [];
   const avail = state.engines.filter((e) => e.available);
   if (!state.form.engineId && avail[0]) state.form.engineId = avail[0].id;
   if (!state.form.engineA && avail[0]) state.form.engineA = avail[0].id;
@@ -162,7 +162,7 @@ async function loadMeta() {
 
 function renderHome() {
   const cards = [
-    { mode: "vs_engine", title: "Play vs computer", tag: "You vs engine", blurb: "Face Stockfish, SONOX, or any UCI engine you dropped in." },
+    { mode: "vs_engine", title: "Play vs computer", tag: "You vs engine", blurb: state.health?.publicDemo ? "Play against the available chess engine." : "Face Stockfish, SONOX, or any UCI engine you dropped in." },
     { mode: "arena", title: "Arena", tag: "Engine vs engine", blurb: "Pit two models against each other with independent strength." },
     { mode: "pass_and_play", title: "Pass and play", tag: "Two humans", blurb: "Share a screen. Optional nicknames for Player 1 and Player 2." },
   ];
