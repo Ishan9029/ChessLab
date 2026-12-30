@@ -54,10 +54,26 @@ def run():
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     with tempfile.TemporaryDirectory(prefix="chesslab-preview-", ignore_cleanup_errors=True) as temp:
         env["CHESSLAB_DB"] = str(Path(temp) / "preview.sqlite3")
-        server = subprocess.Popen([sys.executable, "-B", "-m", "uvicorn", "server.main:app",
-                                   "--host", "127.0.0.1", "--port", str(port)],
-                                  cwd=ROOT, env=env, stdout=subprocess.DEVNULL,
-                                  stderr=subprocess.DEVNULL, creationflags=flags)
+        # Keep the routine regression deterministic and avoid polling the public API
+        # for every unrelated release. Set CHESSLAB_SMOKE_LIVE_HUB=1 for a real API run.
+        live_hub=os.environ.get("CHESSLAB_SMOKE_LIVE_HUB")=="1"
+        if live_hub:
+            command=[sys.executable,"-B","-m","uvicorn","server.main:app","--host","127.0.0.1","--port",str(port)]
+        else:
+            fixture_code="""
+from server import main
+from server.hub_source import inspect_hub
+import uvicorn, sys
+rows=[{'movetext':m,'Result':r,'WhiteElo':1800,'BlackElo':1900} for m,r in [
+('1. e4 e5 1-0','1-0'),('1. d4 d5 0-1','0-1'),('1. c4 c5 1/2-1/2','1/2-1/2'),
+('1. Nf3 Nf6 1-0','1-0'),('1. b3 b6 0-1','0-1'),('1. g3 g6 1/2-1/2','1/2-1/2')]]
+payload={'features':[{'name':k} for k in rows[0]],'rows':[{'row':r,'truncated_cells':[]} for r in rows]}
+main.inspect_hub=lambda source:inspect_hub(source,fetcher=lambda _:payload)
+uvicorn.run(main.app,host='127.0.0.1',port=int(sys.argv[1]))
+"""
+            command=[sys.executable,"-B","-c",fixture_code,str(port)]
+        server = subprocess.Popen(command,cwd=ROOT,env=env,stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL,creationflags=flags)
         browser = None
         try:
             wait_for(lambda: json.loads(get(url + "/api/health"))["ok"])
@@ -869,6 +885,55 @@ def run():
                 wait_for(lambda:js("document.querySelector('.dataset-controls [role=alert]')?.textContent.includes('UTF-8')"))
                 qa_view("dataset-error",".dataset-controls","Data")
                 print("Dataset workspace smoke: local PGN import, real exclusions, four downloads, source unchanged, filter invalidation, empty/error states and responsive design.")
+                # Public remote source: actual API in live mode, controlled rows in routine regression.
+                js("datasetModeChange('hub')")
+                js("document.querySelector('input[onchange*=\"min_rating\"]').value='0';document.querySelector('input[onchange*=\"min_rating\"]').dispatchEvent(new Event('change'))")
+                js("document.querySelector('.hub-mapping summary').click()")
+                assert js("document.querySelector('#hub-layout').getBoundingClientRect().height>0")
+                js("document.querySelector('.hub-mapping summary').click()")
+                qa_view("hub-source-empty",".hub-source-fields","Data")
+                js("document.querySelector('#hub-inspect').click()")
+                wait_for(lambda:js("!!document.querySelector('#dataset-result-title')"),timeout=35)
+                retained=int(js("document.querySelector('.dataset-metrics article:nth-child(2) strong').textContent"))
+                assert retained>0 and (live_hub or retained==6)
+                assert js("document.querySelector('.dataset-results').textContent.includes('Public API preview only')")
+                qa_view("hub-source-preview",".dataset-results","Data")
+                js("hubField('revision','abc123');document.querySelector('#hub-inspect').click()")
+                wait_for(lambda:js("document.querySelector('.dataset-controls [role=alert]')?.textContent.includes('published default')"))
+                qa_view("hub-source-error",".dataset-controls","Data")
+                js("hubField('revision','main')")
+                js("document.querySelector('#hub-link').click()")
+                wait_for(lambda:js("document.querySelector('#training-hub-review')&&!document.querySelector('#training-hub-apply').disabled"))
+                assert js("document.activeElement.id")=="training-hub-review"
+                prior_count=js("document.querySelectorAll('[data-training-id]').length")
+                qa_view("training-hub-review",".training-dataset-transfer","Training")
+                js("document.querySelector('#training-hub-apply').click()")
+                wait_for(lambda:js("document.getElementById('training-valid')?.textContent==='Ready to export'"))
+                assert js("document.querySelector('#training-hub-bound')?.textContent.includes('Lichess/standard-chess-games')")
+                assert js("document.querySelectorAll('[data-training-id]').length")==prior_count
+                assert js("!document.querySelector('#train-pgn_path')")
+                assert js("document.activeElement.id")=="training-hub-bound"
+                qa_view("training-hub-linked",".training-shell","Training")
+                shot("preview-hub-linked.png")
+                hub_downloads=Path(temp)/"hub-downloads";hub_downloads.mkdir()
+                call("Browser.setDownloadBehavior",{"behavior":"allow","downloadPath":str(hub_downloads)})
+                js("document.querySelector('#training-export').click()")
+                hub_notebook=wait_for(lambda:next(iter(hub_downloads.glob("*.ipynb")),None),timeout=30)
+                hub_book=json.loads(hub_notebook.read_text(encoding="utf-8"))
+                hub_st=next(st for st in hub_book["metadata"]["chesslab_training"]["workflow"]["stages"] if st["kind"]=="supervised")
+                assert hub_st["hub_source"]["repo"]=="Lichess/standard-chess-games" and not hub_st.get("dataset_binding")
+                assert hub_st["hub_source"]["max_rows"]==10000
+                assert "RUN_TRAINING = False" in "".join(hub_book["cells"][1]["source"])
+                assert any('"streaming":True' in "".join(cell["source"]) for cell in hub_book["cells"])
+                js("document.querySelector('.training-tabs button:nth-child(2)').click()");import_file(hub_notebook)
+                wait_for(lambda:js("document.querySelectorAll('[data-nb-index]').length>10"))
+                js("document.querySelector('button[onclick=\"notebookWorkflow()\"]').click()")
+                wait_for(lambda:js("document.querySelector('.dataset-linked-chip')?.textContent.includes('stream')"))
+                js("document.querySelector('.dataset-linked-chip').closest('button').click()")
+                wait_for(lambda:js("!!document.querySelector('#training-hub-bound')"))
+                js("document.querySelector('#training-hub-bound button:nth-of-type(2)').click()")
+                wait_for(lambda:js("!!document.querySelector('#train-pgn_path')"))
+                print("Hub source smoke:", "live public API" if live_hub else "controlled API rows", retained,"retained games, real UI preview, pinned-revision feedback, stream link, notebook export/import and unlink. No streaming training.")
                 # The new dashboard reads only actual isolated experiment records.
                 call("Emulation.setDeviceMetricsOverride", {"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
                 js("goHome()")

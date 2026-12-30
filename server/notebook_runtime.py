@@ -282,8 +282,11 @@ class TrainingRun:
         self.validation=[];self.optimizer=None;self.metrics=[]
         self.output=Path(config["output_dir"])/(datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")+"-"+uuid4().hex[:8]);self.output.mkdir(parents=True,exist_ok=False)
         (self.output/"workflow.json").write_text(json.dumps(config,indent=2),encoding="utf-8")
-    def supervised(self,p,binding=None):
-        train,self.validation=pgn_samples(p["pgn_path"],p["max_positions"],p["validation_percent"],self.config["seed"],binding)
+    def supervised(self,p,binding=None,hub_source=None):
+        if hub_source:
+            train,self.validation=hub_pgn_samples(hub_source,p["max_positions"])
+        else:
+            train,self.validation=pgn_samples(p["pgn_path"],p["max_positions"],p["validation_percent"],self.config["seed"],binding)
         self.optimizer=choose_optimizer(self.model,p)
         for epoch in range(p["epochs"]):
             loss=train_epoch(self.model,train,self.optimizer,p["batch_size"],self.device,self.config)

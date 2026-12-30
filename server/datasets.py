@@ -218,7 +218,7 @@ def inspect_dataset(request: DatasetRequest):
                    "sample_bytes": len(raw), "sample_sha256": hashlib.sha256(raw).hexdigest(),
                    "prefix_only": prefix, "game_limit_reached": seen == MAX_GAMES and stream.tell() < len(content)},
         "inspected": seen, "eligible": len(chosen), "excluded": seen-len(chosen),
-        "exclusions": dict(exclusions), "outcomes": dict(outcomes),
+        "exclusions": {key: value for key, value in exclusions.items() if value>0}, "outcomes": dict(outcomes),
         "split": {k: dict(v) for k, v in counters.items()},
         "games": samples, "exports": joined,
         "clean_sha256": hashlib.sha256(joined["clean"].encode()).hexdigest(),
