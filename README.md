@@ -44,6 +44,8 @@ Engine binaries, checkpoints, private data, virtual environments and credentials
 
 ## Public demonstration
 
+**[Open ChessLab Version 1.0](https://chesslab-avzx.onrender.com/)** — deployed from [v1.0-hosted](https://github.com/Ishan9029/ChessLab/tree/v1.0-hosted).
+
 The Docker-based, CPU-only deployment is designed for a small, free Render web service. It installs Stockfish, not the GPU-trained SONOX weights or proprietary engines. Unavailable engines are hidden in the public demo. It preserves play modes but limits concurrent sessions and engine memory; the history is shared and ephemeral. Use pseudonyms, not personal data. Idle services may sleep; games and saved records can disappear on restart or redeploy. This is a demonstration, not production multi-user infrastructure.
 
 For the full local experience, use the local setup above and supply your own models and engines.
