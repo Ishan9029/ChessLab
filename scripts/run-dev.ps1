@@ -26,3 +26,4 @@ Write-Host "ChessLab development: http://127.0.0.1:$Port"
 Write-Host "Uses separate local history; the original app stays untouched."
 & $Python -B -m uvicorn server.main:app --host 127.0.0.1 --port $Port
 exit $LASTEXITCODE
+

@@ -68,12 +68,10 @@ def test_pass_and_play_isolation_and_illegal():
         assert stb["fen"].startswith("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR")
 
 
-def test_capacity(monkeypatch):
-    from server import sessions
-    monkeypatch.setattr(sessions, "MAX_CONCURRENT_GAMES", 2)
+def test_capacity():
     c = _client()
     created = []
-    for _ in range(2):
+    for _ in range(MAX_CONCURRENT_GAMES):
         r = c.post("/api/games", json={"mode": "pass_and_play", "eval": False})
         assert r.status_code == 200
         created.append(r.json()["id"])

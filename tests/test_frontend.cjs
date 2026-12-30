@@ -41,3 +41,4 @@ test("Arena allows independent model selections and sends both to API", async ()
   assert.equal(payloads[0].engine_a.model_file, "alpha.pt");
   assert.equal(payloads[0].engine_b.model_file, "beta.pt");
 });
+

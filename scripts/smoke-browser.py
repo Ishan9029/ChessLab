@@ -38,8 +38,8 @@ def wait_for(fn, timeout=20):
 def run():
     env = os.environ.copy()
     env.update(PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE="1",
-               CHESSLAB_ENGINE_DIR=env.get("CHESSLAB_ENGINE_DIR", str(ORIGINAL / "engines")),
-               CHESSLAB_MODEL_DIR=env.get("CHESSLAB_MODEL_DIR", str(ORIGINAL / "model")), CUDA_VISIBLE_DEVICES="-1")
+               CHESSLAB_ENGINE_DIR=str(ORIGINAL / "engines"),
+               CHESSLAB_MODEL_DIR=str(ORIGINAL / "model"), CUDA_VISIBLE_DEVICES="-1")
     env.pop("DATABASE_URL", None)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -59,10 +59,8 @@ def run():
         try:
             wait_for(lambda: json.loads(get(url + "/api/health"))["ok"])
             registry = json.loads(get(url + "/api/engines"))["engines"]
-            public = bool(json.loads(get(url + "/api/health"))["publicDemo"])
             models = next(e["models"] for e in registry if e["id"] == "alphazero")
-            if not public:
-                assert len(models) >= 2, "Need at least two local checkpoints for the browser comparison test."
+            assert len(models) >= 2, "Need at least two local checkpoints for the browser comparison test."
             browser = subprocess.Popen([str(BROWSER), "--headless=new", "--disable-gpu",
                                         "--disable-background-networking", "--disable-sync", "--no-first-run",
                                         "--no-default-browser-check", f"--user-data-dir={Path(temp)/'browser'}",
@@ -97,38 +95,26 @@ def run():
                 wait_for(lambda: js("document.querySelectorAll('.model-card').length>0"))
                 print("Model library cards:", js("document.querySelectorAll('.model-card').length"))
                 shot("preview-models.png")
-                if public:
-                    expected = len([e for e in registry if e["available"]])
-                    assert js("document.querySelectorAll('.model-card').length") == expected
-                    assert not js("document.body.innerText.includes('Unavailable')")
-                    js("document.querySelector('.model-card button').click()")
-                    wait_for(lambda: js("!!document.getElementById('engA')"))
-                    assert js("document.getElementById('engA').options.length") == expected
-                    assert js("document.getElementById('engB').options.length") == expected
-                    call("Emulation.setDeviceMetricsOverride", {"width":390,"height":844,"deviceScaleFactor":1,"mobile":True})
-                    assert js("document.documentElement.scrollWidth <= innerWidth")
-                    js("goHome()")
-                    wait_for(lambda: js("!!document.querySelector('.research-hero')"))
-                    assert js("document.documentElement.scrollWidth <= innerWidth")
-                    assert not js("document.querySelector('.metric-grid').innerText.includes('/ 0')")
-                    print("Public browser smoke passed: available-only catalog, comparison and mobile; no fixed game count.")
-                else:
-                    js("Array.from(document.querySelectorAll('.model-card')).find(c=>c.querySelector('h2').textContent===" + json.dumps(models[0]) + ").querySelector('button').click()")
-                    wait_for(lambda: js("!!document.getElementById('modelA')"))
-                    assert js("document.getElementById('modelA').value") == models[0]
-                    js("document.getElementById('engB').value='alphazero'; document.getElementById('engB').dispatchEvent(new Event('change'))")
-                    js("document.getElementById('modelB').value=" + json.dumps(models[1]) + "; document.getElementById('modelB').dispatchEvent(new Event('change'))")
-                    assert js("document.getElementById('modelA').value") == models[0]
-                    assert js("document.getElementById('modelB').value") == models[1]
-                    shot("preview-compare.png")
-                    call("Emulation.setDeviceMetricsOverride", {"width":390,"height":844,"deviceScaleFactor":1,"mobile":True})
-                    assert js("document.documentElement.scrollWidth <= innerWidth")
-                    shot("preview-compare-mobile.png")
-                    js("goHome()")
-                    wait_for(lambda: js("!!document.querySelector('.research-hero')"))
-                    assert js("document.documentElement.scrollWidth <= innerWidth")
-                    shot("preview-mobile.png")
-                    print("Browser smoke passed: model catalog, two checkpoint selection, desktop/mobile layout.")
+                js("Array.from(document.querySelectorAll('.model-card')).find(c=>c.querySelector('h2').textContent===" + json.dumps(models[0]) + ").querySelector('button').click()")
+                wait_for(lambda: js("!!document.getElementById('modelA')"))
+                assert js("document.getElementById('modelA').value") == models[0]
+                js("document.getElementById('engB').value='alphazero'; document.getElementById('engB').dispatchEvent(new Event('change'))")
+                js("document.getElementById('modelB').value=" + json.dumps(models[1]) + "; document.getElementById('modelB').dispatchEvent(new Event('change'))")
+                assert js("document.getElementById('modelA').value") == models[0]
+                assert js("document.getElementById('modelB').value") == models[1]
+                shot("preview-compare.png")
+                call("Emulation.setDeviceMetricsOverride", {"width":390,"height":844,"deviceScaleFactor":1,"mobile":True})
+                assert js("document.documentElement.scrollWidth <= innerWidth")
+                shot("preview-compare-mobile.png")
+                js("goHome()")
+                wait_for(lambda: js("!!document.querySelector('.research-hero')"))
+                assert js("document.documentElement.scrollWidth <= innerWidth")
+                shot("preview-mobile.png")
+                for w,h in ((320,640),(360,800),(768,1024)):
+                    call("Emulation.setDeviceMetricsOverride", {"width":w,"height":h,"deviceScaleFactor":1,"mobile":True})
+                    assert js("document.documentElement.scrollWidth <= innerWidth"), f"Home overflow at {w}"
+                call("Emulation.setDeviceMetricsOverride", {"width":390,"height":844,"deviceScaleFactor":1,"mobile":True})
+                print("Browser smoke passed: model catalog, two checkpoint selection, desktop/mobile layout.")
                 call("Emulation.setDeviceMetricsOverride", {"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
                 # Real pass-and-play in the isolated temporary database.
                 js("openSetup('pass_and_play'); setForm('autoRotate',false); setForm('eval',false)")
@@ -139,9 +125,25 @@ def run():
                 time.sleep(1.1)
                 assert js("window.clockBoard === document.querySelector('.play-board')"), "Clock updates rebuilt board"
                 js("window.moveAnimations=[]; window.nativeAnimate=Element.prototype.animate; Element.prototype.animate=function(frames,opts){if(this.classList.contains('piece'))window.moveAnimations.push(frames[0].transform);return window.nativeAnimate.call(this,frames,opts)}")
-                js("document.querySelector('[data-sq=\"12\"]').click()")
+                def square_xy(sq):
+                    return js(f"(()=>{{const r=document.querySelector('[data-sq={chr(34)}{sq}{chr(34)}]').getBoundingClientRect(); return {{x:r.x+r.width/2,y:r.y+r.height/2}}}})()")
+                def mouse(sq,hold=.04):
+                    pt=square_xy(sq)
+                    call("Input.dispatchMouseEvent", {"type":"mousePressed","button":"left","buttons":1,"clickCount":1,**pt})
+                    time.sleep(hold)
+                    call("Input.dispatchMouseEvent", {"type":"mouseReleased","button":"left","buttons":0,"clickCount":1,**pt})
+                def touch(sq):
+                    pt=square_xy(sq)
+                    call("Input.dispatchTouchEvent", {"type":"touchStart","touchPoints":[pt]})
+                    time.sleep(.07)
+                    call("Input.dispatchTouchEvent", {"type":"touchEnd","touchPoints":[]})
+                js("window.sourceSquare=document.querySelector('[data-sq=\"12\"]');window.destinationSquare=document.querySelector('[data-sq=\"28\"]')")
+                # Hold across repeated websocket updates, then release on the same target.
+                mouse(12,hold=.9)
                 assert js("document.querySelector('[data-sq=\"28\"] .dot') !== null")
-                js("document.querySelector('[data-sq=\"28\"]').click()")
+                assert js("window.sourceSquare===document.querySelector('[data-sq=\"12\"]')")
+                assert js("window.destinationSquare===document.querySelector('[data-sq=\"28\"]')")
+                mouse(28,hold=.9)
                 wait_for(lambda: js("document.querySelector('.game-status').textContent.includes('e2 to e4')"))
                 assert js("document.querySelector('[data-sq=\"28\"] .piece').alt === 'P'")
                 assert js("document.querySelectorAll('.play-board .last').length") == 2
@@ -153,11 +155,35 @@ def run():
                 shot("preview-play.png")
                 # Play consecutive legal moves, castling must animate both king and rook.
                 def move(source,dest,uci):
-                    js(f"document.querySelector('[data-sq={chr(34)}{source}{chr(34)}]').click(); document.querySelector('[data-sq={chr(34)}{dest}{chr(34)}]').click()")
+                    mouse(source); mouse(dest)
                     wait_for(lambda: js("document.querySelector('.game-status').textContent.includes("+json.dumps(uci)+")"))
-                move(52,36,"e7 to e5")
-                move(6,21,"g1 to f3")
-                move(57,42,"b8 to c6")
+                # Physical desktop drag, from black's pawn to a legal destination.
+                a,b=square_xy(52),square_xy(36)
+                call("Input.dispatchMouseEvent", {"type":"mousePressed","button":"left","buttons":1,"clickCount":1,**a})
+                call("Input.dispatchMouseEvent", {"type":"mouseMoved","button":"left","buttons":1,**b})
+                assert js("!!document.querySelector('.drag-ghost')"), "Mouse drag ghost missing"
+                call("Input.dispatchMouseEvent", {"type":"mouseReleased","button":"left","buttons":0,"clickCount":1,**b})
+                wait_for(lambda: js("document.querySelector('.game-status').textContent.includes('e7 to e5')"))
+                assert js("!document.querySelector('.drag-ghost')")
+                # Real touch taps in mobile viewport, with auto-rotate off.
+                call("Emulation.setDeviceMetricsOverride", {"width":390,"height":844,"deviceScaleFactor":1,"mobile":True})
+                call("Emulation.setTouchEmulationEnabled", {"enabled":True,"maxTouchPoints":1})
+                touch(6)
+                wait_for(lambda: js("!!document.querySelector('[data-sq=\"21\"] .dot')"))
+                touch(21)
+                wait_for(lambda: js("document.querySelector('.game-status').textContent.includes('g1 to f3')"))
+                # Touch drag a black knight, visibly follows finger and drops on c6.
+                a,b=square_xy(57),square_xy(42)
+                call("Input.dispatchTouchEvent", {"type":"touchStart","touchPoints":[a]})
+                call("Input.dispatchTouchEvent", {"type":"touchMove","touchPoints":[{"x":(a["x"]+b["x"])/2,"y":(a["y"]+b["y"])/2}]})
+                wait_for(lambda:js("!!document.querySelector('.drag-ghost')"))
+                call("Input.dispatchTouchEvent", {"type":"touchMove","touchPoints":[b]})
+                shot("preview-touch-drag.png")
+                call("Input.dispatchTouchEvent", {"type":"touchEnd","touchPoints":[]})
+                wait_for(lambda: js("document.querySelector('.game-status').textContent.includes('b8 to c6')"))
+                assert js("!document.querySelector('.drag-ghost')")
+                call("Emulation.setTouchEmulationEnabled", {"enabled":False})
+                call("Emulation.setDeviceMetricsOverride", {"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
                 move(5,26,"f1 to c4")
                 move(62,45,"g8 to f6")
                 js("window.moveAnimations=[]")
@@ -180,6 +206,13 @@ def run():
                 js("document.querySelector('.replay-buttons button:nth-child(3)').click()")
                 wait_for(lambda: js("document.querySelector('.game-status').textContent.includes('f6 to e4')"))
                 shot("preview-play-castle.png")
+                for w,h,mobile in ((1366,768,False),(1024,768,False),(768,1024,True),(360,800,True),(320,640,True),(412,915,True)):
+                    call("Emulation.setDeviceMetricsOverride", {"width":w,"height":h,"deviceScaleFactor":1,"mobile":mobile})
+                    assert js("document.documentElement.scrollWidth <= innerWidth"), f"Game overflow at {w}x{h}"
+                    assert js("document.querySelector('.play-board').getBoundingClientRect().right <= innerWidth")
+                    if not mobile:
+                        assert js("document.querySelector('.play-board').getBoundingClientRect().bottom <= innerHeight"), f"Play board below fold at {w}x{h}"
+                call("Emulation.setDeviceMetricsOverride", {"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
                 js("flipGame()")
                 assert js("document.querySelector('.play-board .sq').dataset.sq === '7'")
                 call("Emulation.setDeviceMetricsOverride", {"width":390,"height":844,"deviceScaleFactor":1,"mobile":True})
@@ -195,7 +228,7 @@ def run():
                 js("startGame()")
                 wait_for(lambda: js("!!document.querySelector('.play-board')"))
                 time.sleep(.5)
-                js("document.querySelector('[data-sq=\"12\"]').click(); document.querySelector('[data-sq=\"28\"]').click()")
+                mouse(12); mouse(28)
                 wait_for(lambda: js("document.querySelector('.game-side .chip').textContent.includes('2 plies')"),timeout=20)
                 assert js("document.querySelectorAll('.play-board .last').length") == 2
                 shot("preview-vs-cpu.png")
@@ -203,7 +236,7 @@ def run():
                 wait_for(lambda: js("!!document.querySelector('.overlay')"))
                 js("goHome()")
                 wait_for(lambda: js("!!document.querySelector('.research-hero')"))
-                print("Pass-and-play + Stockfish smoke: clock board continuity, move highlights, flip, mobile layout.")
+                print("Pass-and-play + Stockfish smoke: real held mouse taps across clock updates, drag, mobile touch, animations, flip and responsive layout.")
                 js("document.querySelector('button[onclick=\"goBenchmarks()\"]').click()")
                 wait_for(lambda: js("!!document.getElementById('benchEngA')"))
                 for side in ("A","B"):
@@ -234,6 +267,10 @@ def run():
                 call("Emulation.setDeviceMetricsOverride", {"width":390,"height":844,"deviceScaleFactor":1,"mobile":True})
                 assert js("document.documentElement.scrollWidth <= innerWidth")
                 shot("preview-benchmark-mobile.png")
+                for w,h in ((320,640),(360,800),(768,1024)):
+                    call("Emulation.setDeviceMetricsOverride", {"width":w,"height":h,"deviceScaleFactor":1,"mobile":True})
+                    assert js("document.documentElement.scrollWidth <= innerWidth"), f"Benchmark overflow at {w}"
+                call("Emulation.setDeviceMetricsOverride", {"width":390,"height":844,"deviceScaleFactor":1,"mobile":True})
                 call("Emulation.setDeviceMetricsOverride", {"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
                 print("CPU-only benchmark smoke: two Stockfish games, colors balanced, truthful outcomes:", run["summary"])
                 js("document.querySelector('button[onclick=\"goDiagnostics()\"]').click()")
@@ -280,3 +317,4 @@ def run():
 
 if __name__ == "__main__":
     run()
+

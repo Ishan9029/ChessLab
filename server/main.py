@@ -22,7 +22,6 @@ if str(ROOT) not in sys.path:
 
 from core.config import TIME_CONTROLS, find_stockfish, list_models  # noqa: E402
 from core.engine.base import EngineUnavailable  # noqa: E402
-from core.engine.uci_player import SharedUciPlayer  # noqa: E402
 from server import db  # noqa: E402
 from server.benchmarks import BenchmarkBusy, BenchmarkManager, BenchmarkRequest  # noqa: E402
 from server.diagnostics import DiagnosticManager, DiagnosticRequest, positions, SUITE_ID  # noqa: E402
@@ -57,12 +56,9 @@ async def lifespan(app: FastAPI):
     print("  ChessLab")
     print(f"  Local:  http://127.0.0.1:{port}")
     print(f"  LAN:    http://{ip}:{port}")
-    print(f"  Live games cap: {MAX_CONCURRENT_GAMES or 'not configured'}")
+    print(f"  Live games cap: {MAX_CONCURRENT_GAMES}")
     print()
-    try:
-        yield
-    finally:
-        SharedUciPlayer.shutdown_all()
+    yield
 
 
 app = FastAPI(title="ChessLab", lifespan=lifespan)
@@ -71,8 +67,8 @@ diagnostics = DiagnosticManager(db.DB_PATH.parent / "diagnostics")
 _resource_lock = threading.Lock()
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[] if os.getenv("CHESSLAB_PUBLIC_DEMO") == "1" else ["*"],
-    allow_credentials=os.getenv("CHESSLAB_PUBLIC_DEMO") != "1",
+    allow_origins=["*"],
+    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -82,9 +78,7 @@ app.add_middleware(
 def health():
     return {
         "ok": True,
-        "version": "1.4",
-        "lan": None if os.getenv("CHESSLAB_PUBLIC_DEMO") == "1" else lan_ipv4(),
-        "publicDemo": os.getenv("CHESSLAB_PUBLIC_DEMO") == "1",
+        "lan": lan_ipv4(),
         "liveGames": manager.live_count(),
         "maxGames": MAX_CONCURRENT_GAMES,
         "stockfish": bool(find_stockfish()),
@@ -104,7 +98,7 @@ def engines():
 def create_game(body: dict = Body(...)):
     try:
         with _resource_lock:
-            if (benchmarks.active or diagnostics.active) and os.getenv("CHESSLAB_PUBLIC_DEMO") != "1":
+            if benchmarks.active or diagnostics.active:
                 raise BusyError("A benchmark or diagnostic run is active; wait or cancel it.")
             session = manager.create(body)
     except BusyError as exc:
@@ -125,10 +119,8 @@ def benchmark_list():
 def benchmark_start(request: BenchmarkRequest):
     try:
         with _resource_lock:
-            if diagnostics.active or (manager.live_count() and os.getenv("CHESSLAB_PUBLIC_DEMO") != "1"):
-                raise BenchmarkBusy("Wait for diagnostic runs to finish before starting a benchmark.")
-            if os.getenv("CHESSLAB_PUBLIC_DEMO") == "1" and (request.games != 2 or request.max_plies > 40 or max(request.engine_a.level, request.engine_b.level) > 1):
-                raise HTTPException(400, "Free public demo supports two paired games, up to 40 plies and quick strength presets. Run larger experiments locally.")
+            if manager.live_count() or diagnostics.active:
+                raise BenchmarkBusy("End active games and diagnostics before starting a benchmark.")
             return benchmarks.start(request)
     except BenchmarkBusy as exc:
         raise HTTPException(409, str(exc)) from exc
@@ -171,10 +163,8 @@ def diagnostic_list():
 def diagnostic_start(request: DiagnosticRequest):
     try:
         with _resource_lock:
-            if benchmarks.active or (manager.live_count() and os.getenv("CHESSLAB_PUBLIC_DEMO") != "1"):
-                raise BenchmarkBusy("Wait for benchmark runs to finish before starting diagnostics.")
-            if os.getenv("CHESSLAB_PUBLIC_DEMO") == "1" and max(request.engine_a.level, request.engine_b.level) > 1:
-                raise HTTPException(400, "Public demo diagnostics use the quick strength presets. Full presets are available locally.")
+            if manager.live_count() or benchmarks.active:
+                raise BenchmarkBusy("End active games and benchmarks before starting diagnostics.")
             return diagnostics.start(request)
     except BenchmarkBusy as exc:
         raise HTTPException(409,str(exc)) from exc
@@ -282,7 +272,7 @@ async def game_ws(websocket: WebSocket, game_id: str):
                 continue
             typ = msg.get("type")
             if typ == "move":
-                ok = await asyncio.to_thread(apply_uci, session, str(msg.get("uci", "")))
+                ok = apply_uci(session, str(msg.get("uci", "")))
                 if not ok:
                     payload = session.snapshot()
                     payload["type"] = "error"
@@ -301,7 +291,7 @@ async def game_ws(websocket: WebSocket, game_id: str):
             elif typ == "set_eval":
                 session.eval_on = bool(msg.get("on"))
                 if session.eval_on and session.eval_engine is None:
-                    await asyncio.to_thread(manager._attach_eval, session)
+                    manager._attach_eval(session)
                 await _broadcast(session)
             elif typ == "view_ply":
                 session.match.go_to_ply(int(msg.get("ply", 0)))

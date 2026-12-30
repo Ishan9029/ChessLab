@@ -6,7 +6,6 @@ import asyncio
 import os
 import random
 import threading
-import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,13 +19,12 @@ from fastapi import WebSocket
 from core.config import ALPHAZERO_LEVELS, STOCKFISH_LEVELS, find_stockfish, list_models
 from core.engine.alphazero.player import AlphaZeroPlayer
 from core.engine.base import EngineUnavailable
-from core.engine.uci_player import SharedUciPlayer, UciPlayer
+from core.engine.uci_player import UciPlayer
 from core.game.match import Match
 from server import db
 from server.registry import get_engine, list_engines
 
-MAX_CONCURRENT_GAMES = max(0, int(os.environ.get("MAX_CONCURRENT_GAMES", "0")))
-PUBLIC_DEMO = os.getenv("CHESSLAB_PUBLIC_DEMO") == "1"
+MAX_CONCURRENT_GAMES = int(os.environ.get("MAX_CONCURRENT_GAMES", "2"))
 
 _az_lock = threading.Lock()
 _az_cache: dict[str, AlphaZeroPlayer] = {}
@@ -84,7 +82,6 @@ class GameSession:
     engine_busy: bool = False
     clock_started: bool = False
     saved: bool = False
-    created_at: float = field(default_factory=time.monotonic)
 
     def players_public(self) -> dict:
         return {
@@ -203,7 +200,6 @@ class GameSession:
 class GameManager:
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._create_lock = threading.Lock()
         self.games: dict[str, GameSession] = {}
 
     def live_count(self) -> int:
@@ -211,37 +207,18 @@ class GameManager:
             return sum(1 for g in self.games.values() if g.match.is_playing())
 
     def create(self, body: dict[str, Any]) -> GameSession:
-        with self._create_lock:
-            if PUBLIC_DEMO:
-                with self._lock:
-                    stale = [g for g in self.games.values() if not g.sockets and time.monotonic() - g.created_at > 60]
-                for g in stale:
-                    self.drop_if_idle(g)
-                with self._lock:
-                    if MAX_CONCURRENT_GAMES > 0 and len(self.games) >= MAX_CONCURRENT_GAMES:
-                        raise BusyError("The public demo is busy. Try again shortly.")
-            elif MAX_CONCURRENT_GAMES > 0 and self.live_count() >= MAX_CONCURRENT_GAMES:
-                raise BusyError(f"Server is at capacity ({MAX_CONCURRENT_GAMES} live games). Try again in a moment.")
-            return self._create(body)
-
-    def _create(self, body: dict[str, Any]) -> GameSession:
+        if self.live_count() >= MAX_CONCURRENT_GAMES:
+            raise BusyError("Server is at capacity (2 live games). Try again in a moment.")
         mode = body.get("mode") or "vs_engine"
         tc = int(body.get("time_control_seconds") or 180)
-        if PUBLIC_DEMO and tc not in (60, 180, 600):
-            raise ValueError("Use a supported time control (1, 3 or 10 minutes).")
         eval_on = bool(body.get("eval"))
         game_id = str(uuid4())
         match = Match(tc)
 
         if mode == "pass_and_play":
             names = body.get("names") or {}
-            def nickname(value, default):
-                value = str(value or default)
-                if PUBLIC_DEMO:
-                    value = "".join(c for c in value if c.isprintable()).strip()[:40] or default
-                return value
-            white = Seat("human", nickname(names.get("white"), "Player 1"))
-            black = Seat("human", nickname(names.get("black"), "Player 2"))
+            white = Seat("human", names.get("white") or "Player 1")
+            black = Seat("human", names.get("black") or "Player 2")
             session = GameSession(
                 game_id, mode, match, white, black,
                 eval_on=eval_on,
@@ -320,7 +297,7 @@ class GameManager:
         else:
             if not info.binary:
                 raise EngineUnavailable(f"{info.name} binary missing.")
-            player = (SharedUciPlayer if PUBLIC_DEMO else UciPlayer)(info.binary, info.name)
+            player = UciPlayer(info.binary, info.name)
             player.start()
             player.new_game()
             seat.player = player
@@ -337,7 +314,7 @@ class GameManager:
             session.error = "Eval bar needs Stockfish; it was not found."
             session.eval_on = False
             return
-        ev = (SharedUciPlayer if PUBLIC_DEMO else UciPlayer)(path, "Stockfish Eval")
+        ev = UciPlayer(path, "Stockfish Eval")
         ev.start()
         session.eval_engine = ev
 
@@ -445,7 +422,7 @@ def maybe_engine_move(session: GameSession) -> None:
 
 
 def _run_eval(session: GameSession) -> None:
-    if session.cancel.is_set() or not session.eval_on or session.eval_engine is None:
+    if not session.eval_on or session.eval_engine is None:
         return
     try:
         board = session.match.board.copy()

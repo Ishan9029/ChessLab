@@ -39,6 +39,7 @@ const state = {
   },
   game: null,
   gamePaint: null, gamePending: null, gameFlip: null, spectatorPaint: null, benchmarkRequest: 0,
+  dragStart: null, suppressBoardClick: false,
   ws: null,
   sel: null,
   promo: null,
@@ -155,6 +156,7 @@ function nav() {
 }
 
 function goHome() {
+  clearBoardDrag();
   if (state.ws) { state.ws.close(); state.ws = null; }
   stopBenchmarkPolling();
   state.gamePaint = null;
@@ -174,9 +176,9 @@ function goHistory() {
 
 async function loadMeta() {
   const [eng, health] = await Promise.all([api("/api/engines"), api("/api/health")]);
-  state.health = health;
-  state.engines = (eng.engines || []).filter(e => !health.publicDemo || e.available);
+  state.engines = eng.engines || [];
   state.timeControls = eng.timeControls || [];
+  state.health = health;
   const avail = state.engines.filter((e) => e.available);
   if (!state.form.engineId && avail[0]) state.form.engineId = avail[0].id;
   if (!state.form.engineA && avail[0]) state.form.engineA = avail[0].id;
@@ -190,7 +192,7 @@ function renderHome() {
     <main class="research-shell">
       <section class="research-hero">
         <div class="hero-copy">
-          <div class="eyebrow"><span class="status-dot"></span> RESEARCH WORKSPACE / VERSION 1.4</div>
+          <div class="eyebrow"><span class="status-dot"></span> RESEARCH WORKSPACE / LOCAL PREVIEW</div>
           <h1>Research.<br><em>Play stronger.</em></h1>
           <p>Compare chess engines and model versions in a dedicated workspace. Turn games into evidence for your next experiment.</p>
           <div class="hero-actions">
@@ -203,9 +205,9 @@ function renderHome() {
           <div class="metric-grid">
             <div><strong>${available}</strong><span>Available engines</span></div>
             <div><strong>${checkpoints}</strong><span>Local checkpoints</span></div>
-            <div><strong>${state.health?.liveGames ?? 0}${state.health?.maxGames > 0 ? `<small> / ${state.health.maxGames}</small>` : ""}</strong><span>Live sessions</span></div>
+            <div><strong>${state.health?.liveGames ?? 0}<small> / ${state.health?.maxGames ?? 2}</small></strong><span>Live sessions</span></div>
           </div>
-          <div class="summary-note">${state.health?.publicDemo ? "Public demo: shared CPU, temporary public history. Use pseudonyms." : "Live inventory from your server. No benchmark results are assumed."}</div>
+          <div class="summary-note">Live inventory from your server. No benchmark results are assumed.</div>
         </div>
       </section>
       <section class="research-section">
@@ -348,7 +350,7 @@ function benchmarkPreset(engineId,level) {
 }
 function benchmarkCompetitor(side) {
   const f=state.form, engineKey="engine"+side, levelKey="level"+side, modelKey="model"+side;
-  const levels=levelsFor(f[engineKey]).filter(level => !state.health?.publicDemo || level.index <= 1);
+  const levels=levelsFor(f[engineKey]);
   if(levels.length&&!levels.some(l=>l.index===f[levelKey])) f[levelKey]=levels.find(l=>l.index===2)?.index??levels[0].index;
   return `<section class="competitor-card"><div class="competitor-heading"><span class="competitor-badge ${side==="B"?"competitor-b":""}">${side}</span><div><h2>Competitor ${side}</h2><p>Independent preset</p></div></div>
     <div class="field"><label for="benchEng${side}">Engine</label>${engineSelect("benchEng"+side,f[engineKey])}</div>
@@ -402,8 +404,8 @@ function renderDiagnostics(){
     <div class="comparison-grid">${benchmarkCompetitor("A")}${benchmarkCompetitor("B")}</div>
     <p class="benchmark-method">This is a narrow tactical check, not a general-strength or Elo estimate. Errors and illegal moves are reported separately from legal missed mates. Each model uses its own selected preset.</p>
     <p class="err" role="status">${escapeHTML(state.diagError)}</p>
-    <button class="primary" onclick="startDiagnostic()" ${!valid||state.diagStarting||state.diagActive||(!state.health?.publicDemo&&state.health?.liveGames>0)?"disabled":""}>${state.diagStarting?"Starting…":"Run position suite"}</button>
-    <span class="quiet">${state.health?.publicDemo ? "Public CPU demo: quick presets, shared engine and a 70-second time budget." : "Runs locally with the chosen engine settings."}</span>
+    <button class="primary" onclick="startDiagnostic()" ${!valid||state.diagStarting||state.diagActive||state.health?.liveGames>0?"disabled":""}>${state.diagStarting?"Starting…":"Run position suite"}</button>
+    <span class="quiet">Runs on your laptop with the chosen engine settings.</span>
    </section>
    <section class="benchmark-list"><h2>Saved diagnostics</h2>${state.diagRuns.map(r=>`<button class="benchmark-row" data-diag-id="${escapeHTML(r.id)}"><span><strong>${escapeHTML(r.engine_a.name)} vs ${escapeHTML(r.engine_b.name)}</strong><small>${escapeHTML(r.suite)} · ${r.requested_positions} positions</small></span><span class="chip">${escapeHTML(r.status)}</span><span>→</span></button>`).join("")||'<p class="quiet">No diagnostic runs yet.</p>'}</section>
   </main>`;
@@ -454,21 +456,19 @@ function benchmarkRunList() {
 }
 function renderBenchmarks() {
   if(state.benchmarkRun){renderBenchmarkResult();return;}
-  const publicDemo=!!state.health?.publicDemo;
-  if (publicDemo) {state.benchmarkGames=2; if(state.benchmarkPlies>40)state.benchmarkPlies=40;}
-  const paused=state.benchmarkActive||(!publicDemo&&state.health?.liveGames>0);
+  const paused=state.benchmarkActive||state.health?.liveGames>0;
   const valid=state.engines.some(e=>e.available&&e.id===state.form.engineA)&&state.engines.some(e=>e.available&&e.id===state.form.engineB);
   app.innerHTML=nav()+`<main class="research-shell benchmarks">
-    <div class="catalog-heading"><div><div class="eyebrow">EXPERIMENTS / BENCHMARK LAB</div><h1>Benchmark lab</h1><p>Run a controlled series of games with alternating colors and compare actual outcomes.</p></div><button class="ghost" onclick="goBenchmarks()">Refresh runs</button></div>
+    <div class="catalog-heading"><div><div class="eyebrow">EXPERIMENTS / LOCAL LAB</div><h1>Benchmark lab</h1><p>Run a controlled series of games with alternating colors and compare actual outcomes.</p></div><button class="ghost" onclick="goBenchmarks()">Refresh runs</button></div>
     <div class="benchmark-config">
       <div class="comparison-grid">${benchmarkCompetitor("A")}${benchmarkCompetitor("B")}</div>
-      <div class="benchmark-settings"><div class="field"><label for="benchGames">Games (even for color balance)</label><select id="benchGames">${(publicDemo?[2]:[2,4,6,8,10,12,20]).map(n=>`<option value="${n}" ${n===state.benchmarkGames?"selected":""}>${n} games</option>`).join("")}</select></div>
-      <div class="field"><label for="benchPlies">Maximum plies per game</label><select id="benchPlies">${(publicDemo?[20,40]:[40,80,120,160,200,300]).map(n=>`<option value="${n}" ${n===state.benchmarkPlies?"selected":""}>${n} plies</option>`).join("")}</select></div></div>
+      <div class="benchmark-settings"><div class="field"><label for="benchGames">Games (even for color balance)</label><select id="benchGames">${[2,4,6,8,10,12,20].map(n=>`<option value="${n}" ${n===state.benchmarkGames?"selected":""}>${n} games</option>`).join("")}</select></div>
+      <div class="field"><label for="benchPlies">Maximum plies per game</label><select id="benchPlies">${[40,80,120,160,200,300].map(n=>`<option value="${n}" ${n===state.benchmarkPlies?"selected":""}>${n} plies</option>`).join("")}</select></div></div>
       <p class="benchmark-method"><strong>Method:</strong> both games start from the initial position; A and B alternate colors. Each uses its selected strength preset, not a calibrated equal-compute budget. Games reaching the ply limit, errors, and cancellations are excluded from win/draw/loss scoring. This is not an Elo estimate.</p>
-      ${paused?`<p class="comparison-hint">${publicDemo?"Wait for the current benchmark before starting another run. Regular games remain available.":"End active play sessions or wait for the current benchmark before starting another run."}</p>`:""}
+      ${paused?'<p class="comparison-hint">End active play sessions or wait for the current benchmark before starting another run.</p>':""}
       <p class="err" role="status">${escapeHTML(state.benchmarkError)}</p>
       <button class="primary" onclick="startBenchmark()" ${paused||!valid||state.benchmarkStarting?"disabled":""}>${state.benchmarkStarting?"Starting…":"Start benchmark"}</button>
-      <span class="quiet">${publicDemo?"Public CPU demo: a small paired experiment, up to 90 seconds. For full benchmarks, run ChessLab locally.":"This will run the selected engines on your computer."}</span>
+      <span class="quiet">This will run the selected engines on your laptop.</span>
     </div>${benchmarkRunList()}</main>`;
   for(const side of ["A","B"]){
     const eng=document.getElementById("benchEng"+side),model=document.getElementById("benchModel"+side),level=document.getElementById("benchLevel"+side);
@@ -567,7 +567,7 @@ function levelsFor(engineId) {
 }
 
 function escapeHTML(value) {
-  return String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+  return String(value).replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 }
 function checkpointSelect(engineId, key, id, label) {
   const eng = state.engines.find(e => e.id === engineId);
@@ -609,7 +609,7 @@ function renderSetup() {
     body += `<div class="field"><label>Play as</label><div class="seg">
       ${["white","black","random"].map((s)=>`<button class="${f.side===s?"on":""}" onclick="setForm('side','${s}')">${s}</button>`).join("")}
     </div></div>`;
-    if (eng && !eng.available) body += `<p class="err">${escapeHTML(eng.reason)}</p>`;
+    if (eng && !eng.available) body += `<p class="err">${eng.reason}</p>`;
   } else if (state.setupMode === "arena") {
     body += '<div class="comparison-grid"><section class="competitor-card"><div class="competitor-heading"><span class="competitor-badge">A</span><div><h2>Competitor A</h2><p>First model</p></div></div>';
     body += `<div class="field"><label for="engA">Engine A</label>${engineSelect("engA", f.engineA)}</div>`;
@@ -631,8 +631,8 @@ function renderSetup() {
       <button class="${f.colors==="random"?"on":""}" onclick="setForm('colors','random')">Random</button>
     </div></div>`;
   } else {
-    body += `<div class="field"><label>White nickname</label><input id="nw" type="text" placeholder="Player 1" maxlength="40" value="${escapeHTML(f.names.white)}"></div>`;
-    body += `<div class="field"><label>Black nickname</label><input id="nb" type="text" placeholder="Player 2" maxlength="40" value="${escapeHTML(f.names.black)}"></div>`;
+    body += `<div class="field"><label>White nickname</label><input id="nw" type="text" placeholder="Player 1" value="${f.names.white}"></div>`;
+    body += `<div class="field"><label>Black nickname</label><input id="nb" type="text" placeholder="Player 2" value="${f.names.black}"></div>`;
     body += `<div class="field"><label>Board</label><div class="seg">
       <button class="${f.autoRotate?"on":""}" onclick="setForm('autoRotate',true)">Auto-rotate</button>
       <button class="${!f.autoRotate?"on":""}" onclick="setForm('autoRotate',false)">Fixed</button>
@@ -710,13 +710,13 @@ function connectGame(id, snap) {
     if (state.ws !== ws || state.view !== "game") return;
     const msg = JSON.parse(ev.data);
     if (msg.type !== "state" && msg.type !== "error") return;
-    const oldPly = state.game.livePly;
+    const oldPly = state.game.livePly, oldView = state.game.viewPly;
     if (msg.type === "error") {
       state.gamePending = null;
       state.game = { ...state.game, ...msg, error: msg.message || msg.error };
     } else {
       state.game = msg;
-      if (msg.livePly !== oldPly) { state.gamePending = null; state.sel = null; state.promo = null; }
+      if (msg.livePly !== oldPly || msg.viewPly !== oldView) { clearBoardDrag(); state.gamePending = null; state.sel = null; state.promo = null; }
     }
     renderGame();
   };
@@ -744,6 +744,7 @@ function renderBoard(g, interactive) {
       "sq", light ? "light" : "dark",
       i === from || i === to ? "last" : "",
       interactive && state.sel === i ? "sel" : "",
+      interactive && [...legal].some(u=>u.startsWith(sqName(i))) ? "draggable-source" : "",
       g.check && map[i] === (g.fen.split(" ")[1]==="w"?"K":"k") ? "check" : "",
     ].join(" ");
     const p = map[i];
@@ -793,7 +794,7 @@ function animateMove(board, before, after) {
 }
 window.onSq = (i) => {
   const g = state.game;
-  if (!g || !canPlay(g)) return;
+  if (!g || !canPlay(g) || state.promo) return;
   const legal = g.legalUci || [];
   if (!legal.length) return;
   if (state.sel == null) {
@@ -818,7 +819,7 @@ window.onSq = (i) => {
 };
 
 window.promote = (uci) => { state.promo = null; state.gamePending = uci; send({ type: "move", uci }); renderGame(); };
-window.flipGame = () => { state.gameFlip = !isFlipped(state.game); renderGame(); };
+window.flipGame = () => { clearBoardDrag(); state.gameFlip = !isFlipped(state.game); renderGame(); };
 
 function renderGame() {
   const g = state.game;
@@ -834,10 +835,6 @@ function renderGame() {
     return;
   }
   const scroll = app.querySelector(".moves")?.scrollTop || 0;
-  const oldBoard = existing?.querySelector(".board");
-  const samePosition = previous && previous.id===next.id && previous.fen===next.fen && previous.flip===next.flip;
-  const preserveBoard = samePosition && previous?.sel===state.sel && previous?.pending===state.gamePending &&
-    previous?.legal===JSON.stringify(g.legalUci) && previous?.play===canPlay(g);
   const fill = evalFill(g.eval);
   const whiteWin = evalWhiteWinning(g.eval);
   const lab = evalLabel(g.eval);
@@ -867,7 +864,7 @@ function renderGame() {
     }).join("")}
   </div></div>` : "";
 
-  app.innerHTML = nav() + `
+  const markup = nav() + `
     <main class="game-wrap">
       <div class="game-board-panel">
       <div class="game-heading"><div><div class="eyebrow">PLAY / ARENA</div><h1>${g.mode==="pass_and_play"?"Local chess":g.mode==="arena"?"Engine arena":"Play vs computer"}</h1></div><button class="ghost" onclick="flipGame()">Flip board</button></div>
@@ -877,7 +874,7 @@ function renderGame() {
         ${playerBar(g, isFlipped(g) ? "black" : "white")}
       </div></div>
       <div class="game-status"><span class="chip">${g.viewPly!==g.livePly?"REPLAY":g.status!=="playing"?"FINISHED":state.gamePending?"MOVE SENT":escapeHTML(g.turn.toUpperCase())+" TO MOVE"}</span>
-      <span>${g.lastMove?"Last: "+escapeHTML(g.moveLog?.[g.viewPly-1]?.san||g.lastMove)+" ("+escapeHTML(g.lastMove.slice(0,2))+" to "+escapeHTML(g.lastMove.slice(2,4))+")":"Starting position"}</span></div>
+      <span>${state.sel!=null?"Selected "+sqName(state.sel)+": choose a highlighted square":g.lastMove?"Last: "+escapeHTML(g.moveLog?.[g.viewPly-1]?.san||g.lastMove)+" ("+escapeHTML(g.lastMove.slice(0,2))+" to "+escapeHTML(g.lastMove.slice(2,4))+")":"Starting position"}</span></div>
       </div>
       <aside class="side game-side">
         <div class="section-heading"><div><div class="eyebrow">GAME RECORD</div><h2>Moves</h2></div><span class="chip">${g.livePly} ${g.livePly===1?"ply":"plies"}</span></div>
@@ -896,15 +893,121 @@ function renderGame() {
         </div>
       </aside>
     </main>${overlay}${promo}`;
+  const sameGame = existing && previous?.id === next.id;
+  if (sameGame) {
+    // Keep the actual clickable targets present throughout tap, drag, and clock updates.
+    // A detached element between pointerdown and pointerup may lose the native click.
+    const tpl=document.createElement("template");
+    tpl.innerHTML=markup;
+    const fresh=tpl.content.querySelector(".game-wrap");
+    patchPlayView(existing,fresh,tpl.content,previous,next);
+  } else {
+    app.innerHTML=markup;
+    bindBoardInput(app.querySelector(".play-board"));
+  }
   const board = app.querySelector(".play-board");
-  if (preserveBoard && oldBoard && board) board.replaceWith(oldBoard);
-  else if (board) animateMove(board,previous,next);
+  if (board) animateMove(board,previous,next);
   const list=app.querySelector(".moves");
-  if (list) list.scrollTop=g.viewPly===g.livePly ? list.scrollHeight : scroll;
-  state.gamePaint = {...next,key,sel:state.sel,pending:state.gamePending,legal:JSON.stringify(g.legalUci),play:canPlay(g)};
+  if (list && previous?.ply!==next.ply) list.scrollTop=g.viewPly===g.livePly ? list.scrollHeight : scroll;
+  state.gamePaint = {...next,key};
   updateGameTelemetry(g);
 }
 
+function patchContent(target,source) {
+  if (target && source && target.innerHTML!==source.innerHTML) target.innerHTML=source.innerHTML;
+}
+function patchPlayView(current,fresh,fragment,before,after) {
+  const board=current.querySelector(".play-board"), nextBoard=fresh.querySelector(".play-board");
+  const squares=new Map(Array.from(board.children).map(el=>[el.dataset.sq,el]));
+  for (const square of nextBoard.children) {
+    const target=squares.get(square.dataset.sq);
+    if (!target) continue;
+    const animating=target.classList.contains("animating"), dragging=target.classList.contains("drag-origin");
+    target.className=square.className+(animating?" animating":"")+(dragging?" drag-origin":"");
+    target.setAttribute("aria-label",square.getAttribute("aria-label"));
+    patchContent(target,square);
+    if (before.flip!==after.flip) board.append(target);
+  }
+  const row=current.querySelector(".game-board-row"), freshRow=fresh.querySelector(".game-board-row");
+  row.className=freshRow.className;
+  const oldEval=row.querySelector(".eval-slot"), newEval=freshRow.querySelector(".eval-slot");
+  if (!oldEval && newEval) row.prepend(newEval);
+  else if (oldEval && !newEval) oldEval.remove();
+  if (before.flip!==after.flip) {
+    const oldBars=current.querySelectorAll(".playerbar"), newBars=fresh.querySelectorAll(".playerbar");
+    oldBars.forEach((bar,i)=>bar.replaceWith(newBars[i]));
+  }
+  for(const selector of [".game-status",".game-side .section-heading",".game-side .moves",".game-side .think",".game-side .err",".game-side .replay-buttons"]) {
+    patchContent(current.querySelector(selector),fresh.querySelector(selector));
+  }
+  const oldOverlay=app.querySelector(".overlay"), newOverlay=fragment.querySelector(".overlay");
+  if (oldOverlay && !newOverlay) oldOverlay.remove();
+  else if (!oldOverlay && newOverlay) app.append(newOverlay);
+  else if(oldOverlay && newOverlay) patchContent(oldOverlay,newOverlay);
+}
+function clearBoardDrag() {
+  const drag=state.dragStart;
+  state.dragStart=null;
+  if(!drag)return;
+  drag.ghost?.remove();
+  drag.square?.classList.remove("drag-origin");
+  if(drag.board?.hasPointerCapture?.(drag.pointer)) drag.board.releasePointerCapture(drag.pointer);
+}
+function bindBoardInput(board) {
+  if (!board) return;
+  const valid=drag=>drag && canPlay(state.game) && state.game.id===drag.id && state.game.livePly===drag.ply && !state.promo;
+  board.addEventListener("pointerdown",ev=>{
+    if(!ev.isPrimary || ev.button!==0)return;
+    clearBoardDrag(); state.suppressBoardClick=false;
+    if(!canPlay(state.game) || state.promo)return;
+    const square=ev.target.closest("[data-sq]");
+    if(!square)return;
+    const src=Number(square.dataset.sq);
+    if((state.game.legalUci||[]).some(u=>u.startsWith(sqName(src)))) {
+      state.dragStart={src,x:ev.clientX,y:ev.clientY,id:state.game.id,ply:state.game.livePly,pointer:ev.pointerId,square,board,ghost:null};
+    }
+  });
+  board.addEventListener("pointermove",ev=>{
+    const drag=state.dragStart;
+    if(!valid(drag) || ev.pointerId!==drag.pointer)return;
+    if(!drag.ghost && Math.hypot(ev.clientX-drag.x,ev.clientY-drag.y)<7)return;
+    if(!drag.ghost){
+      const piece=drag.square.querySelector(".piece");
+      if(!piece)return;
+      const rect=piece.getBoundingClientRect();
+      const ghost=piece.cloneNode(true);
+      ghost.className="drag-ghost";ghost.alt="";ghost.setAttribute("aria-hidden","true");
+      ghost.style.width=rect.width+"px";ghost.style.height=rect.height+"px";
+      drag.ghost=ghost;document.body.append(ghost);
+      // Capture after a drag is recognized, never during a normal tap.
+      try{board.setPointerCapture(ev.pointerId);}catch{}
+      state.sel=drag.src;renderGame();drag.square.classList.add("drag-origin");
+    }
+    drag.ghost.style.left=ev.clientX+"px";
+    drag.ghost.style.top=ev.clientY+"px";
+    if(ev.cancelable)ev.preventDefault();
+  });
+  board.addEventListener("pointerup",ev=>{
+    const drag=state.dragStart;
+    if(!drag || ev.pointerId!==drag.pointer)return;
+    const moved=!!drag.ghost, allowed=valid(drag);
+    const target=document.elementFromPoint(ev.clientX,ev.clientY)?.closest("[data-sq]");
+    clearBoardDrag();
+    if(!moved)return; // The following native click handles tap-to-move.
+    state.suppressBoardClick=true;
+    if(ev.cancelable)ev.preventDefault();
+    if(!allowed)return;
+    state.sel=drag.src;
+    const dest=target && board.contains(target)?Number(target.dataset.sq):-1;
+    if(dest!==-1 && (state.game.legalUci||[]).some(u=>u.startsWith(sqName(drag.src)+sqName(dest))))window.onSq(dest);
+    else renderGame(); // Invalid drop keeps the source selected and highlights legal choices.
+  });
+  board.addEventListener("pointercancel",()=>clearBoardDrag());
+  board.addEventListener("lostpointercapture",ev=>{if(ev.target===board && state.dragStart?.pointer===ev.pointerId)clearBoardDrag();});
+  board.addEventListener("click",ev=>{
+    if(state.suppressBoardClick){state.suppressBoardClick=false;if(ev.detail>0){ev.preventDefault();ev.stopImmediatePropagation();}}
+  },true);
+}
 function updateGameTelemetry(g) {
   for (const color of ["white","black"]) {
     const clock=app.querySelector(`[data-clock="${color}"]`);
@@ -942,11 +1045,11 @@ function renderHistory() {
     <tr onclick="openReplay('${g.id}')">
       <td>${(g.created_at||"").slice(0,19).replace("T"," ")}</td>
       <td>${escapeHTML(g.white_name)} vs ${escapeHTML(g.black_name)}</td>
-      <td>${escapeHTML(g.result)}</td>
-      <td>${escapeHTML(g.end_reason)}</td>
+      <td>${g.result || ""}</td>
+      <td>${g.end_reason || ""}</td>
     </tr>`).join("");
   app.innerHTML = nav() + `<div class="hist">
-    <h1>History</h1>${state.health?.publicDemo ? "<p class=\"note\">Public, temporary demonstration history.</p>" : ""}
+    <h1>History</h1>
     <table><thead><tr><th>When</th><th>Players</th><th>Result</th><th>Reason</th></tr></thead>
     <tbody>${rows || "<tr><td colspan=4>No games yet</td></tr>"}</tbody></table>
   </div>`;
@@ -963,7 +1066,7 @@ function renderReplay() {
   const row = state.replay;
   app.innerHTML = nav() + `<div class="setup">
     <h1>${escapeHTML(row.white_name)} vs ${escapeHTML(row.black_name)}</h1>
-    <p class="sub">${escapeHTML(row.result)} — ${escapeHTML(row.end_reason)}</p>
+    <p class="sub">${row.result || ""} — ${row.end_reason || ""}</p>
     <pre style="white-space:pre-wrap;color:#ddd">${escapeHTML(row.pgn || "")}</pre>
     <div class="row-btns">
       <button class="ghost" id="copy-pgn">Copy PGN</button>
@@ -974,5 +1077,5 @@ function renderReplay() {
 }
 
 loadMeta().then(render).catch((e) => {
-  app.innerHTML = `<div class="setup"><h1>Cannot reach API</h1><p>${escapeHTML(e.message)}</p></div>`;
+  app.innerHTML = `<div class="setup"><h1>Cannot reach API</h1><p>${e.message}</p></div>`;
 });
