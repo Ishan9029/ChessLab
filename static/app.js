@@ -54,7 +54,7 @@ const state = {
   benchmarkReplay: null, benchmarkReplayRequest: 0,
   benchmarkActive: false,
   benchmarkGames: 2,
-  benchmarkPlies: 160, benchmarkOpeningId:"initial-v1", benchmarkOpeningSuites:[],
+  benchmarkPlies: 160, benchmarkOpeningId:"initial-v1", benchmarkOpeningSuites:[], benchmarkSource:null, benchmarkReuseBusy:false,
   benchmarkError: "",
   benchmarkTimer: null,
   benchmarkStarting: false,
@@ -157,7 +157,7 @@ function nav() {
     ["Studio","goGraph()","graph"],["Training","goTraining()","training"],["History","goHistory()","history"]
   ];
   const active=state.view==="studio"?"graph":state.view==="replay"?"history":state.view;
-  return `<header class="topbar research-nav"><button class="brand research-brand" onclick="goHome()" aria-label="ChessLab home"><span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="5" width="22" height="22" rx="5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9 16h14M16 9v14M9 9l14 14" stroke="currentColor" stroke-width="1.3" opacity=".8"/><circle cx="9" cy="9" r="2.4" fill="currentColor"/><circle cx="23" cy="23" r="2.4" fill="currentColor"/><circle cx="16" cy="16" r="3" fill="currentColor"/></svg></span><span class="brand-word">Chess<span>Lab</span></span><small class="version-tag">v3.7</small></button>
+  return `<header class="topbar research-nav"><button class="brand research-brand" onclick="goHome()" aria-label="ChessLab home"><span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="5" width="22" height="22" rx="5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9 16h14M16 9v14M9 9l14 14" stroke="currentColor" stroke-width="1.3" opacity=".8"/><circle cx="9" cy="9" r="2.4" fill="currentColor"/><circle cx="23" cy="23" r="2.4" fill="currentColor"/><circle cx="16" cy="16" r="3" fill="currentColor"/></svg></span><span class="brand-word">Chess<span>Lab</span></span><small class="version-tag">v3.8</small></button>
   <nav aria-label="Main navigation">${items.map(([label,action,view])=>`<button class="ghost nav-item ${active===view?"nav-current":""}" onclick="${action}" ${active===view?'aria-current="page"':""}>${label}</button>`).join("")}</nav></header>`;
 }
 
@@ -390,7 +390,7 @@ async function goBenchmarks() {
   }
 }
 window.goBenchmarks = goBenchmarks;
-window.newBenchmark = () => { stopBenchmarkPolling(); state.benchmarkRun = null; state.benchmarkReplay=null; state.benchmarkReplayRequest++; goBenchmarks(); };
+window.newBenchmark = () => { stopBenchmarkPolling(); state.benchmarkRun = null; state.benchmarkSource=null; state.benchmarkReplay=null; state.benchmarkReplayRequest++; goBenchmarks(); };
 async function openBenchmark(id) {
   stopBenchmarkPolling();
   const request = state.benchmarkRequest;
@@ -430,7 +430,7 @@ window.startBenchmark = async () => {
     const run = await api("/api/benchmarks",{method:"POST",body:JSON.stringify({
       engine_a:{id:f.engineA,level:f.levelA,model_file:f.modelA||undefined},
       engine_b:{id:f.engineB,level:f.levelB,model_file:f.modelB||undefined},
-      games:state.benchmarkGames,max_plies:state.benchmarkPlies,opening_suite:state.benchmarkOpeningId
+      games:state.benchmarkGames,max_plies:state.benchmarkPlies,opening_suite:state.benchmarkOpeningId,source_run_id:state.benchmarkSource?.id||null
     })});
     state.benchmarkActive = true;
     await openBenchmark(run.id);
@@ -565,7 +565,73 @@ function renderDiagResult(){
 }
 function benchmarkRunList() {
   return `<div class="benchmark-list"><h2>Saved runs</h2>
-    ${state.benchmarkRuns.map(run=>`<button class="benchmark-row" data-run-id="${escapeHTML(run.id)}"><span><strong>${escapeHTML(run.engine_a.name)} vs ${escapeHTML(run.engine_b.name)}</strong><small>${escapeHTML(run.created_at.slice(0,16).replace("T"," "))} · ${run.requested_games} games · ${escapeHTML(run.opening_suite||"initial-v1")}</small></span><span class="chip">${escapeHTML(run.status)}</span><span>↗</span></button>`).join("")||'<p class="quiet">No runs yet. Start a paired comparison to see its results here.</p>'}</div>`;
+    ${state.benchmarkRuns.map(run=>`<button class="benchmark-row" data-run-id="${escapeHTML(run.id)}"><span><strong>${escapeHTML(run.engine_a.name)} vs ${escapeHTML(run.engine_b.name)}</strong><small>${escapeHTML(run.created_at.slice(0,16).replace("T"," "))} · ${run.requested_games} games · ${escapeHTML(run.opening_suite||"initial-v1")}${run.source_run_id?` · from ${escapeHTML(run.source_run_id.slice(0,8))}`:""}</small></span><span class="chip">${escapeHTML(run.status)}</span><span>↗</span></button>`).join("")||'<p class="quiet">No runs yet. Start a paired comparison to see its results here.</p>'}</div>`;
+}
+const reuseLabels={"games":"Games","max_plies":"Engine ply cap","opening_suite":"Opening suite","a.id":"A engine","a.model_file":"A checkpoint","a.level":"A strength preset","b.id":"B engine","b.model_file":"B checkpoint","b.level":"B strength preset"};
+function benchmarkConfiguration(run){
+  return {games:run.requested_games,max_plies:run.max_plies,opening_suite:run.opening_suite||"initial-v1",
+          "a.id":run.engine_a.id,"a.model_file":run.engine_a.model_file||null,"a.level":run.engine_a.level,
+          "b.id":run.engine_b.id,"b.model_file":run.engine_b.model_file||null,"b.level":run.engine_b.level};
+}
+function currentBenchmarkConfiguration(){
+  const f=state.form;
+  return {games:state.benchmarkGames,max_plies:state.benchmarkPlies,opening_suite:state.benchmarkOpeningId,
+          "a.id":f.engineA,"a.model_file":f.modelA||null,"a.level":f.levelA,
+          "b.id":f.engineB,"b.model_file":f.modelB||null,"b.level":f.levelB};
+}
+function reuseChangesHTML(changes,oldPresets={},newPresets={}){
+  const display=(c,after)=>{
+    const value=after?c.after:c.before;
+    if(c.field.endsWith(".level")){
+      const preset=(after?newPresets:oldPresets)[c.field[0]];
+      if(preset?.label)return preset.label+" ("+value+")";
+    }
+    return value??"None";
+  };
+  return changes.length?`<div class="reuse-delta">${changes.map(c=>`<div><strong>${escapeHTML(reuseLabels[c.field]||c.field)}</strong><span>${escapeHTML(display(c,false))}</span><span aria-hidden="true">→</span><b>${escapeHTML(display(c,true))}</b></div>`).join("")}</div>`:'<p class="quiet">No configuration changes.</p>';
+}
+function reuseSetupChanges(changes,source){
+  const f=state.form;
+  return reuseChangesHTML(changes,{a:source.engine_a.preset,b:source.engine_b.preset},
+      {a:levelsFor(f.engineA).find(l=>l.index===f.levelA),b:levelsFor(f.engineB).find(l=>l.index===f.levelB)});
+}
+function benchmarkReuseHTML(){
+  const source=state.benchmarkSource;if(!source)return "";
+  const old=benchmarkConfiguration(source),current=currentBenchmarkConfiguration();
+  const changes=Object.keys(old).filter(k=>old[k]!==current[k]).map(k=>({field:k,before:old[k],after:current[k]}));
+  return `<section class="reuse-panel"><div class="section-heading"><div><div class="eyebrow">FOLLOW-UP EXPERIMENT</div><h3>Reusing a recorded configuration</h3><p class="quiet">${escapeHTML(source.engine_a.name)} vs ${escapeHTML(source.engine_b.name)} · source ${escapeHTML(source.id.slice(0,8))}</p></div><button class="ghost" onclick="clearBenchmarkSource()">Remove link</button></div><div id="benchmark-reuse-changes">${reuseSetupChanges(changes,source)}</div><p class="quiet">Nothing runs automatically. Edit any settings, then Start benchmark. The next run fingerprints the actual artifacts again; same settings do not guarantee identical results.</p></section>`;
+}
+function refreshBenchmarkReuse(){
+  const el=document.getElementById("benchmark-reuse-changes"),source=state.benchmarkSource;if(!el||!source)return;
+  const old=benchmarkConfiguration(source),current=currentBenchmarkConfiguration();
+  el.innerHTML=reuseSetupChanges(Object.keys(old).filter(k=>old[k]!==current[k]).map(k=>({field:k,before:old[k],after:current[k]})),source);
+}
+window.clearBenchmarkSource=()=>{state.benchmarkSource=null;renderBenchmarks();};
+window.reuseBenchmark=async()=>{
+  const source=state.benchmarkRun;
+  if(!source||benchmarkInProgress(source)||state.benchmarkReuseBusy)return;
+  state.benchmarkReuseBusy=true;state.benchmarkError="";
+  try{
+    await loadMeta();
+    if(state.view!=="benchmarks"||state.benchmarkRun?.id!==source.id)return;
+    for(const side of ["a","b"]){
+      const saved=source["engine_"+side],current=state.engines.find(e=>e.id===saved.id&&e.available);
+      if(!current||!current.levels?.some(l=>l.index===saved.level)||(saved.model_file&&!current.models?.includes(saved.model_file))){
+        throw new Error("Cannot reuse competitor "+side.toUpperCase()+": the recorded engine, checkpoint or preset is unavailable. Choose a new configuration manually.");
+      }
+    }
+    const f=state.form;
+    for(const side of ["a","b"]){const s=source["engine_"+side],k=side.toUpperCase();f["engine"+k]=s.id;f["model"+k]=s.model_file||"";f["level"+k]=s.level;}
+    state.benchmarkGames=source.requested_games;state.benchmarkPlies=source.max_plies;state.benchmarkOpeningId=source.opening_suite||"initial-v1";
+    stopBenchmarkPolling();state.benchmarkRun=null;state.benchmarkReplay=null;state.benchmarkReplayRequest++;state.benchmarkSource=source;
+    await goBenchmarks();
+  }catch(e){state.benchmarkError=e.message;if(state.view==="benchmarks")renderBenchmarks();}
+  finally{state.benchmarkReuseBusy=false;}
+};
+function lineageHTML(r){
+  const l=r.lineage;if(!l)return "";
+  const labels={pending:"Fingerprint pending",changed:"Artifact hash changed",unchanged:"Identical primary SHA-256",not_recorded:"Source hash unavailable",different_selection:"Different engine/checkpoint"};
+  return `<section class="benchmark-result reuse-panel"><div class="section-heading"><div><div class="eyebrow">EXPERIMENT LINEAGE</div><h2>Compared with source run</h2><p class="quiet">Source ${escapeHTML(l.source_id.slice(0,8))} · ${escapeHTML(l.source_created_at.slice(0,16).replace("T"," "))}</p></div><button class="ghost" onclick="openBenchmark('${escapeHTML(l.source_id)}')">Open source run</button></div>${reuseChangesHTML(l.changes,l.source_presets,{a:r.engine_a.preset,b:r.engine_b.preset})}<div class="pair-grid">${["a","b"].map(s=>`<article><span>Competitor ${s.toUpperCase()}</span><strong>${escapeHTML(labels[l.artifact_comparison[s]]||"Unknown")}</strong><small>Primary artifact comparison</small></article>`).join("")}</div><p class="quiet">Identical hashes cover only the primary recorded binary or checkpoint, not all resources or stochastic behavior. Differences are descriptive evidence, not guaranteed causation.</p></section>`;
 }
 function openingPlanHTML(){
   const suite=state.benchmarkOpeningSuites.find(s=>s.id===state.benchmarkOpeningId);
@@ -584,9 +650,10 @@ function renderBenchmarks() {
   app.innerHTML=nav()+`<main class="research-shell benchmarks">
     <div class="catalog-heading"><div><div class="eyebrow">EXPERIMENTS / LOCAL LAB</div><h1>Benchmark lab</h1><p>Run a controlled series of games with alternating colors and compare actual outcomes.</p></div><button class="ghost" onclick="goBenchmarks()">Refresh runs</button></div>
     <div class="benchmark-config">
+      ${benchmarkReuseHTML()}
       <div class="comparison-grid">${benchmarkCompetitor("A")}${benchmarkCompetitor("B")}</div>
       <div class="benchmark-settings"><div class="field"><label for="benchGames">Games (even for color balance)</label><select id="benchGames">${[2,4,6,8,10,12,20].map(n=>`<option value="${n}" ${n===state.benchmarkGames?"selected":""}>${n} games</option>`).join("")}</select></div>
-      <div class="field"><label for="benchPlies">Maximum engine plies per game</label><select id="benchPlies">${[40,80,120,160,200,300].map(n=>`<option value="${n}" ${n===state.benchmarkPlies?"selected":""}>${n} plies</option>`).join("")}</select></div></div>
+      <div class="field"><label for="benchPlies">Maximum engine plies per game</label><select id="benchPlies">${Array.from(new Set([40,80,120,160,200,300,state.benchmarkPlies])).sort((a,b)=>a-b).map(n=>`<option value="${n}" ${n===state.benchmarkPlies?"selected":""}>${n} plies</option>`).join("")}</select></div></div>
       <div class="field"><label for="benchOpening">Opening suite</label><select id="benchOpening">${state.benchmarkOpeningSuites.map(s=>`<option value="${escapeHTML(s.id)}" ${s.id===state.benchmarkOpeningId?"selected":""}>${escapeHTML(s.title)} · ${escapeHTML(s.id)}</option>`).join("")}</select></div>
       ${openingPlanHTML()}
       <p class="benchmark-method"><strong>Method:</strong> each pair starts with the same prescribed opening and swaps colors. Each uses its selected strength preset, not a calibrated equal-compute budget. Prescribed opening moves are excluded from engine latency and ply limit. Games reaching the limit, errors, and cancellations are excluded from scoring. This is not an Elo estimate.</p>
@@ -597,14 +664,15 @@ function renderBenchmarks() {
     </div>${benchmarkRunList()}</main>`;
   for(const side of ["A","B"]){
     const eng=document.getElementById("benchEng"+side),model=document.getElementById("benchModel"+side),level=document.getElementById("benchLevel"+side);
-    if(eng)eng.onchange=()=>{state.form["engine"+side]=eng.value;renderBenchmarks();};
-    if(model)model.onchange=()=>{state.form["model"+side]=model.value;};
-    if(level)level.onchange=()=>{state.form["level"+side]=Number(level.value);};
+    if(eng)eng.onchange=()=>{state.form["engine"+side]=eng.value;state.form["model"+side]="";renderBenchmarks();};
+    if(model)model.onchange=()=>{state.form["model"+side]=model.value;refreshBenchmarkReuse();};
+    if(level)level.onchange=()=>{state.form["level"+side]=Number(level.value);refreshBenchmarkReuse();};
   }
   document.getElementById("benchGames").onchange=e=>{state.benchmarkGames=Number(e.target.value);renderBenchmarks();};
-  document.getElementById("benchPlies").onchange=e=>{state.benchmarkPlies=Number(e.target.value);};
+  document.getElementById("benchPlies").onchange=e=>{state.benchmarkPlies=Number(e.target.value);refreshBenchmarkReuse();};
   document.getElementById("benchOpening").onchange=e=>{state.benchmarkOpeningId=e.target.value;renderBenchmarks();};
   app.querySelectorAll("[data-run-id]").forEach(btn=>btn.onclick=()=>openBenchmark(btn.dataset.runId));
+  refreshBenchmarkReuse();
 }
 function spectatorHTML(r) {
   const p = r.spectator;
@@ -714,8 +782,9 @@ function renderBenchmarkResult(){
         </article>
       </div>
       <p class="quiet">${escapeHTML(r.protocol)}</p>
-      <div class="hero-actions"><a class="ghost benchmark-link" href="/api/benchmarks/${encodeURIComponent(r.id)}/pgn" download>Download PGN</a><a class="ghost benchmark-link" href="/api/benchmarks/${encodeURIComponent(r.id)}" download="chesslab-run-${escapeHTML(r.id)}.json">Download run manifest (JSON)</a></div>
+      <div class="hero-actions">${!active?`<button class="primary" onclick="reuseBenchmark()">Reuse settings</button>`:""}<a class="ghost benchmark-link" href="/api/benchmarks/${encodeURIComponent(r.id)}/pgn" download>Download PGN</a><a class="ghost benchmark-link" href="/api/benchmarks/${encodeURIComponent(r.id)}" download="chesslab-run-${escapeHTML(r.id)}.json">Download run manifest (JSON)</a></div>
     </section>
+    ${lineageHTML(r)}
     ${pairedEvidenceHTML(r)}
     ${recordedOpeningPlan(r)}
     ${benchmarkReplayHTML(r)}

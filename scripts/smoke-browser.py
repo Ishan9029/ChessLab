@@ -310,6 +310,38 @@ def run():
                 call("Emulation.setDeviceMetricsOverride", {"width":390,"height":844,"deviceScaleFactor":1,"mobile":True})
                 call("Emulation.setDeviceMetricsOverride", {"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
                 print("CPU-only benchmark smoke: two Stockfish games, colors balanced, truthful outcomes:", run["summary"])
+                # Clone a recorded configuration, make one deliberate change, then start a new run.
+                source=run
+                js("document.querySelector('button[onclick=\"reuseBenchmark()\"]').click()")
+                wait_for(lambda:js("!!document.querySelector('.reuse-panel') && !!document.getElementById('benchOpening')"))
+                assert js("document.getElementById('benchOpening').value")=="mixed-openings-v1"
+                assert js("document.getElementById('benchPlies').value")=="40"
+                assert js("document.getElementById('benchEngA').value")=="stockfish"
+                assert js("document.getElementById('benchLevelB').value")=="0"
+                assert js("document.getElementById('benchmark-reuse-changes').textContent.includes('No configuration changes')")
+                assert not json.loads(get(url+"/api/benchmarks"))["active"]
+                js("document.getElementById('benchLevelB').value='1';document.getElementById('benchLevelB').dispatchEvent(new Event('change'))")
+                assert js("document.getElementById('benchmark-reuse-changes').textContent.includes('B strength preset') && document.getElementById('benchmark-reuse-changes').textContent.includes('Casual')")
+                js("document.querySelector('.reuse-panel').scrollIntoView({block:'center'})")
+                shot("preview-benchmark-reuse.png")
+                js("document.querySelector('button[onclick=\"startBenchmark()\"]').click()")
+                def followup_finished():
+                    item=finished()
+                    return item if item and item["id"]!=source["id"] else None
+                run=wait_for(followup_finished,timeout=75)
+                assert run["status"]=="completed" and run["lineage"]["source_id"]==source["id"]
+                assert run["lineage"]["changes"]==[{"field":"b.level","before":0,"after":1}]
+                assert run["lineage"]["artifact_comparison"]=={"a":"unchanged","b":"unchanged"}
+                assert json.loads(get(url+"/api/benchmarks/"+source["id"]))==source
+                wait_for(lambda:js("document.querySelector('.reuse-panel')?.textContent.includes('Compared with source run')"))
+                assert js("document.querySelector('.reuse-panel').textContent.includes('Identical primary SHA-256')")
+                js("document.querySelector('.reuse-panel').scrollIntoView({block:'center'})")
+                shot("preview-benchmark-lineage.png")
+                call("Emulation.setDeviceMetricsOverride", {"width":390,"height":844,"deviceScaleFactor":1,"mobile":True})
+                assert js("document.documentElement.scrollWidth<=innerWidth")
+                shot("preview-benchmark-lineage-mobile.png")
+                call("Emulation.setDeviceMetricsOverride", {"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
+                print("Benchmark follow-up lineage: source unchanged, one changed setting and actual SHA-256 equality.")
                 js("document.querySelector('button[onclick=\"goDiagnostics()\"]').click()")
                 wait_for(lambda: js("!!document.querySelector('.diag-suite')"))
                 for side in ("A","B"):
