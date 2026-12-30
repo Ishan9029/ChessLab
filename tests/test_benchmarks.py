@@ -182,9 +182,12 @@ def test_public_benchmark_bounds_and_live_game_coexist(monkeypatch, tmp_path):
             return EngineMove(next(iter(board.legal_moves)))
     bm = bench.BenchmarkManager(tmp_path / "runs", seat_factory=factory(SlowPlayer))
     gm = sessions.GameManager()
-    monkeypatch.setattr(main, "benchmarks", bm)
-    monkeypatch.setattr(main, "manager", gm)
+    from server.workspaces import WorkspacePool, COOKIE
+    monkeypatch.setattr(main, "workspaces", WorkspacePool(tmp_path/"workspaces"))
     c = TestClient(main.app)
+    assert c.get("/").status_code == 200
+    ws = main.workspaces.resolve(c.cookies.get(COOKIE))
+    ws.benchmarks, ws.games = bm, gm
     req = {"engine_a":{"id":"alphazero","model_file":"A","level":0},
            "engine_b":{"id":"alphazero","model_file":"B","level":0}, "games":2, "max_plies":20}
     assert c.post("/api/benchmarks",json={**req,"games":4}).status_code == 400

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import contextvars
 import os
 import sqlite3
 from datetime import datetime, timezone
@@ -14,15 +15,18 @@ from core.config import WEB_DIR
 DB_PATH = Path(os.environ.get("CHESSLAB_DB") or os.environ.get("CHESS_WEB_DB") or WEB_DIR / "data" / "games.sqlite3")
 
 
+WORKSPACE_DB: contextvars.ContextVar[Path | None] = contextvars.ContextVar("workspace_db", default=None)
+
 def _connect() -> sqlite3.Connection:
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH))
+    path = WORKSPACE_DB.get() or DB_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path))
     conn.row_factory = sqlite3.Row
     return conn
 
 
 def init_db() -> None:
-    url = os.environ.get("DATABASE_URL")
+    url = None if WORKSPACE_DB.get() is not None else os.environ.get("DATABASE_URL")
     if url and url.startswith("postgres"):
         _init_postgres(url)
         return
@@ -79,7 +83,7 @@ def _init_postgres(url: str) -> None:
 
 def save_game(row: dict[str, Any]) -> None:
     init_db()
-    url = os.environ.get("DATABASE_URL")
+    url = None if WORKSPACE_DB.get() is not None else os.environ.get("DATABASE_URL")
     cols = (
         "id", "created_at", "mode", "white_name", "black_name",
         "white_engine", "black_engine", "white_level", "black_level",
@@ -106,7 +110,7 @@ def save_game(row: dict[str, Any]) -> None:
 
 
 def list_games(limit: int = 80) -> list[dict[str, Any]]:
-    url = os.environ.get("DATABASE_URL")
+    url = None if WORKSPACE_DB.get() is not None else os.environ.get("DATABASE_URL")
     if url and url.startswith("postgres"):
         import psycopg
 
@@ -128,7 +132,7 @@ def list_games(limit: int = 80) -> list[dict[str, Any]]:
 
 
 def get_game(game_id: str) -> Optional[dict[str, Any]]:
-    url = os.environ.get("DATABASE_URL")
+    url = None if WORKSPACE_DB.get() is not None else os.environ.get("DATABASE_URL")
     if url and url.startswith("postgres"):
         import psycopg
 

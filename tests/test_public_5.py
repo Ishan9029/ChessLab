@@ -4,7 +4,7 @@ from server import main
 def test_public_request_size_and_safe_preview(monkeypatch):
     monkeypatch.setenv("CHESSLAB_PUBLIC_DEMO", "1")
     c = TestClient(main.app)
-    assert c.get("/api/health").json()["version"] == "5.0"
+    assert c.get("/api/health").json()["version"] == "5.1"
     assert c.get("/api/health").json()["publicDemo"] is True
     assert c.post("/api/datasets/inspect", content=b"x" * (1024 * 1024 + 1)).status_code == 413
     assert main._preview_lock.acquire(blocking=False)

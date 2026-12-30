@@ -30,6 +30,7 @@ Versions identify **usable, locally verified milestones**. Minor releases (1.1 â
 | 4.3 | v4.3 | Direct public PGN and compressed archive links: bounded notebook streaming, ZIP range access and optional no-training source probe |
 | 4.4 | v4.4 | Bounded official Lichess archive preview in Data, sample statistics and cleaned export without full download |
 | 5.0 | v5.0 | Obsidian premium interface, accessible board and material records, editable full-screen Studio, reliable auto arrange, verified notebook/path and archive fixes |
+| 5.1 | v5.1 | Anonymous browser workspaces with isolated games, history, saved models, benchmarks and diagnostics; no sign-in |
 
 For implementation rationale, test evidence and limitations see [Development journal](docs/DEVELOPMENT_JOURNAL.md). For components, data flow and how to contribute safely see [Architecture and contributor guide](docs/ARCHITECTURE.md).
 
@@ -119,3 +120,10 @@ Owner-approved premium redesign: Obsidian visual system, grouped responsive navi
 - Intermediate versions 1.4 through 4.4 were published in chronological order, without individual Render deployments. Version 5.0 preserves the owner-approved local design and includes bounded public demo compatibility.
 
 - Publication QA: 119 Python tests, two frontend tests, public markup escaping and clipboard check. The original local real-browser gate exercised board interaction, real CPU neural and Stockfish games, benchmark replay and lineage, diagnostics, both Studio editors, notebooks and PGN/Hub/archive workflows. The remaining fullscreen keyboard focus defect was corrected and the targeted full-screen regression passed. Public browser verification covered 45 screen/width checks, real Stockfish play, paired benchmark and diagnostics, Studio save, training catalog and bounded data inspection; focused fullscreen verification added 10 screen/width checks. No model training or global dependency changes.
+
+## Version 5.1 â€” anonymous private workspaces
+
+- A server-issued, signed, HttpOnly browser cookie selects a separate temporary workspace. Every browser has its own SQLite file, game manager, graph and architecture records, benchmark and diagnostic stores. Old unowned public records are never reused. Local use retains its original history.
+- All record lookup, replay, export, cancellation and WebSocket routes enforce the workspace boundary. Research compute remains globally bounded on the free instance. No accounts, login or device fingerprinting.
+- Browser cookie loss, expiry or service restart can start a new workspace; export important work. Private here means isolated from other app visitors, not an authenticated or durable cloud account.
+- QA: 124 Python regression checks, two JavaScript tests, public markup test, 45 hosted-mode and 195 local browser screen/width checks. Verified physical SQLite separation, cross-visitor IDs, exports, cancellation, parent revisions, WebSockets, and cookie forgery.

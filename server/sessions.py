@@ -108,6 +108,7 @@ class GameSession:
     clock_started: bool = False
     saved: bool = False
     created_at: float = field(default_factory=time.monotonic)
+    workspace_database: Path | None = field(default_factory=db.WORKSPACE_DB.get, repr=False)
 
     _material_key: tuple | None = field(default=None, init=False, repr=False)
     _material: dict = field(default_factory=dict, init=False, repr=False)
@@ -190,27 +191,31 @@ class GameSession:
     def persist(self) -> None:
         if self.saved or self.match.status == "playing":
             return
-        db.save_game(
-            {
-                "id": self.id,
-                "created_at": datetime.now(timezone.utc).isoformat(),
-                "mode": self.mode,
-                "white_name": self.white.name,
-                "black_name": self.black.name,
-                "white_engine": self.white.engine_id,
-                "black_engine": self.black.engine_id,
-                "white_level": str(self.white.level_index),
-                "black_level": str(self.black.level_index),
-                "result": self.match.result,
-                "end_reason": self.match.end_reason,
-                "pgn": self.pgn(),
-                "time_control": int(self.match.initial_seconds),
-                "extra": {
-                    "white_model_file": self.white.model_file,
-                    "black_model_file": self.black.model_file,
-                },
-            }
-        )
+        token = db.WORKSPACE_DB.set(self.workspace_database)
+        try:
+            db.save_game(
+                {
+                    "id": self.id,
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                    "mode": self.mode,
+                    "white_name": self.white.name,
+                    "black_name": self.black.name,
+                    "white_engine": self.white.engine_id,
+                    "black_engine": self.black.engine_id,
+                    "white_level": str(self.white.level_index),
+                    "black_level": str(self.black.level_index),
+                    "result": self.match.result,
+                    "end_reason": self.match.end_reason,
+                    "pgn": self.pgn(),
+                    "time_control": int(self.match.initial_seconds),
+                    "extra": {
+                        "white_model_file": self.white.model_file,
+                        "black_model_file": self.black.model_file,
+                    },
+                }
+            )
+        finally:
+            db.WORKSPACE_DB.reset(token)
         self.saved = True
 
     def close_engines(self) -> None:

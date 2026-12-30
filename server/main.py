@@ -24,6 +24,7 @@ from core.config import TIME_CONTROLS, find_stockfish, list_models  # noqa: E402
 from core.engine.base import EngineUnavailable  # noqa: E402
 from core.engine.uci_player import SharedUciPlayer  # noqa: E402
 from server import db  # noqa: E402
+from server.workspaces import CURRENT, WorkspacePool, AnonymousWorkspaceMiddleware  # noqa: E402
 from server.datasets import DatasetRequest, inspect_dataset  # noqa: E402
 from server.hub_source import HubSource, inspect_hub  # noqa: E402
 from server.archive_source import ArchiveSource  # noqa: E402
@@ -57,7 +58,8 @@ def lan_ipv4() -> str | None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    db.init_db()
+    if os.getenv("CHESSLAB_PUBLIC_DEMO") != "1":
+        db.init_db()
     ip = lan_ipv4() or "LAN_IP"
     port = os.environ.get("PORT", "8000")
     print()
@@ -77,6 +79,28 @@ benchmarks = BenchmarkManager(db.DB_PATH.parent / "benchmarks")
 diagnostics = DiagnosticManager(db.DB_PATH.parent / "diagnostics")
 studio = DesignStore(db.DB_PATH.parent / "designs")
 graphs = GraphStore(db.DB_PATH.parent / "graphs")
+workspaces = WorkspacePool(db.DB_PATH.parent / "anonymous-workspaces")
+
+def active_games():
+    ws = CURRENT.get()
+    return ws.games if ws is not None else manager
+
+def active_benchmarks():
+    ws = CURRENT.get()
+    return ws.benchmarks if ws is not None else benchmarks
+
+def active_diagnostics():
+    ws = CURRENT.get()
+    return ws.diagnostics if ws is not None else diagnostics
+
+def active_studio():
+    ws = CURRENT.get()
+    return ws.studio if ws is not None else studio
+
+def active_graphs():
+    ws = CURRENT.get()
+    return ws.graphs if ws is not None else graphs
+
 _resource_lock = threading.Lock()
 _preview_lock = threading.Lock()
 _design_lock = threading.Lock()
@@ -98,7 +122,7 @@ def bounded_save(store, design):
         return store.save(design)
     with _design_lock:
         if sum(1 for _ in store.folder.glob("*.json")) >= 120:
-            raise HTTPException(429, "Shared demonstration design storage is full. Export your design and use the local application.")
+            raise HTTPException(429, "This workspace’s design storage is full. Export your design and use the local application.")
         return store.save(design)
 app.add_middleware(
     CORSMiddleware,
@@ -139,6 +163,7 @@ class PublicRequestLimit:
             return await receive()
         return await self.app(scope, replay, send)
 
+app.add_middleware(AnonymousWorkspaceMiddleware, pool_provider=lambda: workspaces)
 app.add_middleware(PublicRequestLimit)
 
 
@@ -174,7 +199,7 @@ def dataset_inspect(request: DatasetRequest):
 
 @app.get("/api/training/catalog")
 def training_catalog():
-    return {"stages":TRAINING_STAGES,"presets":TRAINING_PRESETS,"graph_designs":graphs.list()}
+    return {"stages":TRAINING_STAGES,"presets":TRAINING_PRESETS,"graph_designs":active_graphs().list()}
 
 
 @app.post("/api/training/validate")
@@ -201,18 +226,18 @@ def graph_validate(graph: Graph):
 
 @app.get("/api/graph/designs")
 def graph_list():
-    return {"designs":graphs.list()}
+    return {"designs":active_graphs().list()}
 
 
 @app.post("/api/graph/designs", status_code=201)
 def graph_save(graph: Graph):
-    try:return bounded_save(graphs, graph)
+    try:return bounded_save(active_graphs(), graph)
     except KeyError:raise HTTPException(404,"Parent graph not found") from None
 
 
 @app.get("/api/graph/designs/{identifier}")
 def graph_get(identifier: str):
-    try:return graphs.get(identifier)
+    try:return active_graphs().get(identifier)
     except KeyError:raise HTTPException(404,"Graph not found") from None
 
 
@@ -228,13 +253,13 @@ def studio_validate(design: Design):
 
 @app.get("/api/studio/designs")
 def studio_list():
-    return {"designs":studio.list()}
+    return {"designs":active_studio().list()}
 
 
 @app.post("/api/studio/designs", status_code=201)
 def studio_save(design: Design):
     try:
-        return bounded_save(studio, design)
+        return bounded_save(active_studio(), design)
     except KeyError:
         raise HTTPException(404,"Parent design not found") from None
 
@@ -242,7 +267,7 @@ def studio_save(design: Design):
 @app.get("/api/studio/designs/{identifier}")
 def studio_get(identifier: str):
     try:
-        return studio.get(identifier)
+        return active_studio().get(identifier)
     except KeyError:
         raise HTTPException(404,"Design not found") from None
 
@@ -251,10 +276,11 @@ def studio_get(identifier: str):
 def health():
     return {
         "ok": True,
-        "version": "5.0",
+        "version": "5.1",
         "lan": None if os.getenv("CHESSLAB_PUBLIC_DEMO") == "1" else lan_ipv4(),
         "publicDemo": os.getenv("CHESSLAB_PUBLIC_DEMO") == "1",
-        "liveGames": manager.live_count(),
+        "liveGames": active_games().live_count() if CURRENT.get() is not None or os.getenv("CHESSLAB_PUBLIC_DEMO") != "1" else workspaces.total_live_games(),
+        "anonymousWorkspace": CURRENT.get() is not None,
         "maxGames": MAX_CONCURRENT_GAMES,
         "stockfish": bool(find_stockfish()),
         "models": [p.name for p in list_models()],
@@ -273,9 +299,9 @@ def engines():
 def create_game(body: dict = Body(...)):
     try:
         with _resource_lock:
-            if (benchmarks.active or diagnostics.active) and os.getenv("CHESSLAB_PUBLIC_DEMO") != "1":
+            if (active_benchmarks().active or active_diagnostics().active) and os.getenv("CHESSLAB_PUBLIC_DEMO") != "1":
                 raise BusyError("A benchmark or diagnostic run is active; wait or cancel it.")
-            session = manager.create(body)
+            session = active_games().create(body)
     except BusyError as exc:
         return JSONResponse({"detail": str(exc)}, status_code=429)
     except EngineUnavailable as exc:
@@ -287,18 +313,18 @@ def create_game(body: dict = Body(...)):
 
 @app.get("/api/benchmarks")
 def benchmark_list():
-    return {"runs": benchmarks.list(), "active": benchmarks.active,"opening_suites":opening_catalog()}
+    return {"runs": active_benchmarks().list(), "active": active_benchmarks().active,"opening_suites":opening_catalog()}
 
 
 @app.post("/api/benchmarks", status_code=202)
 def benchmark_start(request: BenchmarkRequest):
     try:
         with _resource_lock:
-            if diagnostics.active or (manager.live_count() and os.getenv("CHESSLAB_PUBLIC_DEMO") != "1"):
+            if (workspaces.research_active() if os.getenv("CHESSLAB_PUBLIC_DEMO") == "1" else active_diagnostics().active or active_games().live_count()):
                 raise BenchmarkBusy("Wait for diagnostic runs to finish before starting a benchmark.")
             if os.getenv("CHESSLAB_PUBLIC_DEMO") == "1" and (request.games != 2 or request.max_plies > 40 or max(request.engine_a.level, request.engine_b.level) > 1):
                 raise HTTPException(400, "Free public demo supports two paired games, up to 40 plies and quick strength presets. Run larger experiments locally.")
-            return benchmarks.start(request)
+            return active_benchmarks().start(request)
     except BenchmarkBusy as exc:
         raise HTTPException(409, str(exc)) from exc
     except EngineUnavailable as exc:
@@ -308,7 +334,7 @@ def benchmark_start(request: BenchmarkRequest):
 @app.get("/api/benchmarks/{run_id}")
 def benchmark_details(run_id: str):
     try:
-        run = benchmarks.get(run_id)
+        run = active_benchmarks().get(run_id)
         return {**run, "paired_evidence": paired_evidence(run["games"])}
     except KeyError:
         raise HTTPException(404, "Benchmark not found") from None
@@ -317,10 +343,10 @@ def benchmark_details(run_id: str):
 @app.post("/api/benchmarks/{run_id}/cancel")
 def benchmark_cancel(run_id: str):
     try:
-        run = benchmarks.get(run_id)
+        run = active_benchmarks().get(run_id)
     except KeyError:
         raise HTTPException(404, "Benchmark not found") from None
-    if not benchmarks.cancel(run_id):
+    if not active_benchmarks().cancel(run_id):
         return {"status": run["status"], "cancel_requested": False}
     return {"status": run["status"], "cancel_requested": True}
 
@@ -348,18 +374,18 @@ def benchmark_game_replay(run_id: str, game_number: int):
 
 @app.get("/api/diagnostics")
 def diagnostic_list():
-    return {"runs":diagnostics.list(),"active":diagnostics.active,"suite":SUITE_ID,"positions":len(positions()),"suites":suite_catalog()}
+    return {"runs":active_diagnostics().list(),"active":active_diagnostics().active,"suite":SUITE_ID,"positions":len(positions()),"suites":suite_catalog()}
 
 
 @app.post("/api/diagnostics", status_code=202)
 def diagnostic_start(request: DiagnosticRequest):
     try:
         with _resource_lock:
-            if benchmarks.active or (manager.live_count() and os.getenv("CHESSLAB_PUBLIC_DEMO") != "1"):
+            if (workspaces.research_active() if os.getenv("CHESSLAB_PUBLIC_DEMO") == "1" else active_benchmarks().active or active_games().live_count()):
                 raise BenchmarkBusy("Wait for benchmark runs to finish before starting diagnostics.")
             if os.getenv("CHESSLAB_PUBLIC_DEMO") == "1" and max(request.engine_a.level, request.engine_b.level) > 1:
                 raise HTTPException(400, "Public demo diagnostics use the quick strength presets. Full presets are available locally.")
-            return diagnostics.start(request)
+            return active_diagnostics().start(request)
     except BenchmarkBusy as exc:
         raise HTTPException(409,str(exc)) from exc
     except EngineUnavailable as exc:
@@ -369,7 +395,7 @@ def diagnostic_start(request: DiagnosticRequest):
 @app.get("/api/diagnostics/{run_id}")
 def diagnostic_details(run_id: str):
     try:
-        return diagnostics.get(run_id)
+        return active_diagnostics().get(run_id)
     except KeyError:
         raise HTTPException(404,"Diagnostic run not found") from None
 
@@ -377,7 +403,7 @@ def diagnostic_details(run_id: str):
 @app.post("/api/diagnostics/{run_id}/cancel")
 def diagnostic_cancel(run_id: str):
     run=diagnostic_details(run_id)
-    return {"status":run["status"],"cancel_requested":diagnostics.cancel(run_id)}
+    return {"status":run["status"],"cancel_requested":active_diagnostics().cancel(run_id)}
 
 
 @app.get("/api/games")
@@ -391,7 +417,7 @@ def history_one(game_id: str):
     if row is None:
         # live game
         try:
-            session = manager.get(game_id)
+            session = active_games().get(game_id)
         except KeyError:
             raise HTTPException(404, "Game not found") from None
         return {**session.snapshot(), "pgn": session.pgn()}
@@ -443,7 +469,7 @@ async def _engine_loop(session) -> None:
 @app.websocket("/ws/games/{game_id}")
 async def game_ws(websocket: WebSocket, game_id: str):
     try:
-        session = manager.get(game_id)
+        session = active_games().get(game_id)
     except KeyError:
         await websocket.close(code=4404)
         return
@@ -485,7 +511,7 @@ async def game_ws(websocket: WebSocket, game_id: str):
             elif typ == "set_eval":
                 session.eval_on = bool(msg.get("on"))
                 if session.eval_on and session.eval_engine is None:
-                    await asyncio.to_thread(manager._attach_eval, session)
+                    await asyncio.to_thread(active_games()._attach_eval, session)
                 await _broadcast(session)
             elif typ == "view_ply":
                 session.match.go_to_ply(int(msg.get("ply", 0)))
@@ -498,7 +524,7 @@ async def game_ws(websocket: WebSocket, game_id: str):
         if websocket in session.sockets:
             session.sockets.remove(websocket)
         if not session.sockets:
-            manager.drop_if_idle(session)
+            active_games().drop_if_idle(session)
 
 
 def chess_white_if_human(session) -> bool:

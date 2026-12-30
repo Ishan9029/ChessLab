@@ -129,10 +129,12 @@ def test_public_diagnostics_allows_games_and_limits_presets(monkeypatch,tmp_path
             return super().choose_move(board,level)
     dm=diag.DiagnosticManager(tmp_path/"diag",player_factory=lambda s,p:Waiting())
     gm=sessions.GameManager()
-    monkeypatch.setattr(main,"diagnostics",dm)
-    monkeypatch.setattr(main,"benchmarks",bench.BenchmarkManager(tmp_path/"bench"))
-    monkeypatch.setattr(main,"manager",gm)
+    from server.workspaces import WorkspacePool, COOKIE
+    monkeypatch.setattr(main, "workspaces", WorkspacePool(tmp_path/"workspaces"))
     c=TestClient(main.app)
+    assert c.get("/").status_code == 200
+    ws=main.workspaces.resolve(c.cookies.get(COOKIE))
+    ws.diagnostics, ws.benchmarks, ws.games = dm, bench.BenchmarkManager(tmp_path/"bench"), gm
     req={"engine_a":{"id":"A","level":0},"engine_b":{"id":"B","level":0}}
     assert c.post("/api/diagnostics",json={**req,"engine_a":{"id":"A","level":4}}).status_code==400
     assert c.post("/api/games",json={"mode":"pass_and_play"}).status_code==200
