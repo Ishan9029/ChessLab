@@ -304,6 +304,52 @@ def run():
                 shot("preview-diagnostic-mobile.png")
                 print("CPU-only diagnostic smoke: 8 positions per engine, verified replay, desktop/mobile:",result["summary"])
 
+                # Model Studio: visual template, inspector edits, server validation and immutable revisions.
+                call("Emulation.setDeviceMetricsOverride", {"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
+                js("document.querySelector('button[onclick=\"goStudio()\"]').click()")
+                wait_for(lambda: js("document.querySelector('.studio-valid')?.textContent==='Compatible'"))
+                assert js("document.querySelectorAll('[data-studio-node]').length")==6
+                assert js("document.getElementById('studio-blocks').textContent")=="10"
+                js("studioTemplate(0)")
+                wait_for(lambda: js("document.querySelector('.studio-valid').textContent==='Compatible' && document.getElementById('studio-blocks').textContent==='4'"))
+                before=int(js("document.getElementById('studio-total').textContent.replaceAll(',','')"))
+                js("document.querySelector('button[aria-label=\"Increase Residual blocks\"]').click()")
+                wait_for(lambda: js("document.querySelector('.studio-valid').textContent==='Compatible' && document.getElementById('studio-blocks').textContent==='5'"))
+                after=int(js("document.getElementById('studio-total').textContent.replaceAll(',','')"))
+                assert after-before==18*64*64+4*64
+                js("document.getElementById('studio-name').value='Smoke architecture'; document.getElementById('studio-name').dispatchEvent(new Event('input'))")
+                js("document.getElementById('studio-save').click()")
+                wait_for(lambda: js("document.querySelector('.studio-saved')?.textContent.includes('revision 1')"))
+                assert js("document.querySelectorAll('.studio-saved-card').length")==1
+                js("document.querySelector('[data-studio-node=\"policy\"]').click()")
+                assert js("document.querySelector('.studio-explain h3').textContent")== "POLICY HEAD"
+                js("window.scrollTo(0,0)")
+                shot("preview-studio.png")
+                js("document.querySelector('.studio-workspace').scrollIntoView({block:'start'})")
+                shot("preview-studio-graph.png")
+                js("document.querySelector('button[aria-label=\"Increase Residual blocks\"]').click()")
+                wait_for(lambda: js("document.querySelector('.studio-valid').textContent==='Compatible' && document.getElementById('studio-blocks').textContent==='6'"))
+                js("document.getElementById('studio-save').click()")
+                wait_for(lambda: js("document.querySelector('.studio-saved')?.textContent.includes('revision 2')"))
+                records=json.loads(get(url+"/api/studio/designs"))["designs"]
+                assert len(records)==2 and records[0]["revision"]==2 and records[0]["design"]["parent_id"]==records[1]["id"]
+                assert records[0]["analysis"]["sha256"]!=records[1]["analysis"]["sha256"]
+                assert records[1]["design"]["blocks"]==5 and records[0]["design"]["blocks"]==6
+                js("goHome()")
+                wait_for(lambda: js("!!document.querySelector('.research-hero')"))
+                js("goStudio()")
+                wait_for(lambda: js("document.querySelectorAll('.studio-saved-card').length===2"))
+                js("document.querySelectorAll('.studio-saved-card')[1].click()")
+                assert js("document.getElementById('studio-blocks').textContent")== "5"
+                assert js("document.querySelector('.studio-export').getAttribute('href').endsWith("+json.dumps(records[1]["id"])+")")
+                for w,h,mobile in ((1440,1000,False),(1366,768,False),(768,1024,True),(390,844,True),(320,640,True)):
+                    call("Emulation.setDeviceMetricsOverride", {"width":w,"height":h,"deviceScaleFactor":1,"mobile":mobile})
+                    assert js("document.documentElement.scrollWidth<=innerWidth"),f"Studio overflow at {w}"
+                    if w==390:
+                        js("window.scrollTo(0,0)")
+                        shot("preview-studio-mobile.png")
+                print("Model Studio smoke: no-code graph, exact parameter delta, saved immutable revision, reopened older design, desktop/mobile.")
+
         finally:
             if browser is not None:
                 browser.terminate()

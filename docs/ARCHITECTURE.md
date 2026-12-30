@@ -1,0 +1,67 @@
+# Architecture and contributor guide
+
+## System overview
+```
+Browser (static/index.html, app.js, styles.css)
+  | REST                     | WebSocket for live play
+  v                          v
+FastAPI (server/main.py)
+  |                       server/sessions.py -- GameManager / seats
+  |                         | core/game -- legal chess, clocks, replay
+  |                         | core/engine -- UCI and SONOX adapters
+  |-- server/registry.py -- installed engines/checkpoint metadata
+  |-- server/benchmarks.py -- background paired matches, live snapshots/PGN
+  |-- server/diagnostics.py -- exact position suite and verified replay evidence
+  |-- server/studio.py -- design schema, tensor/parameter analysis, immutable revisions
+  |-- server/db.py -- live game history
+  v
+Isolated local data (SQLite + benchmark/diagnostic/design JSON)
+```
+
+The public website is a future stage; this is a local private development preview. No arbitrary user code, new executable uploads or untrusted model loading has been added. The existing local engine loader is for trusted installed checkpoints and requires a security review before public use.
+
+## Workflows
+### Play modes
+Setup → POST /api/games → game ID/initial state → WebSocket /ws/games/{id} → server legal moves and authoritative state → board patch, move animation and telemetry → terminal history. The frontend does not mutate the chess board optimistically, and a pending move blocks duplicate input until the server responds. Clock-only updates do not replace squares. Tap and mouse/touch drag select legal destinations; keyboard button activation works. Promotion is selected explicitly.
+
+### Benchmark lab
+Choose independent competitors and presets → POST /api/benchmarks → single background worker → paired starting-position games, alternating A/B colors → rules-checked moves → in-memory live position snapshot + progress → completed game PGN, result and artifact fingerprints persisted → compare score, exclusions and latency → export. GET run manifest includes spectator state; view polls without changing worker execution. Truncated and failed games are not wins/draws.
+
+### Diagnostics
+Choose competitors and versioned exact suite → POST /api/diagnostics → compare legal chosen moves with all rules-verified accepted mates → persist exact FEN, choices, timings and status → replay and export. Diagnose observed failures, not speculative causes in weights.
+
+### Model Studio
+Choose/fork template → adjust convolution width/depth → POST /api/studio/validate → fixed input/move encoding, tensor output dimensions and exact trainable parameter count → POST /api/studio/designs → immutable UUID, parent revision and architecture SHA-256 → reopen or export. The design family follows core/engine/alphazero/model.py; metadata analysis does not allocate or execute user-provided neural networks. The actual model is not trained or saved. This separates architecture definition from weights, inference/search calibration and training.
+
+## Start the development website (Windows)
+From the ChessLab project parent directory:
+```powershell
+cd chesslab-dev
+.\scripts\run-dev.ps1
+```
+Open http://127.0.0.1:8001. Keep the terminal open; Ctrl+C stops the process. If preview is already running, use the link directly. The launcher uses the adjacent original chesslab virtual environment and model/engine directories, and **data/dev-games.sqlite3**, not the original game history. Test runs use a temporary database. No new dependencies are installed automatically.
+
+## Repository layout and safety
+- `main / v1.0`: baseline source, remains available as the original application.
+- `development`: latest validated experimental website. Feature branches are built in separate Git worktrees. All work and tags are local as of version 2.0.
+- `core/`: game rules and adapters; model/training compatibility matters. Do not change encoder shapes or the existing network definition without explicit migration planning.
+- `server/`: API, isolated game and research records, worker scheduling.
+- `static/`: framework-free browser UI and piece assets, no build step required.
+- `tests/`: Python regression suite, `test_frontend.cjs` for independent engine selection. `scripts/smoke-browser.py` drives an actual hidden Chrome instance against an isolated temporary local server. No screen interaction or training.
+- `PROJECT_ROADMAP.md`: product direction, milestone scope and research links; `CHANGELOG.md`: version history; `docs/DEVELOPMENT_JOURNAL.md`: decisions/evidence/limits.
+- `model/`, installed engine binaries, virtual environments, runtime `data/`, logs and user secrets are excluded by Git. Keep them in place. Do not commit private checkpoints or credentials.
+
+### Verification commands (run from a feature worktree)
+```powershell
+$env:PYTHONDONTWRITEBYTECODE = '1'
+$env:CUDA_VISIBLE_DEVICES = '-1'
+& '..\chesslab\venv\Scripts\python.exe' -B -m pytest tests -q -p no:cacheprovider
+node --check static/app.js
+node --test tests/test_frontend.cjs
+& '..\chesslab\venv\Scripts\python.exe' -B scripts\smoke-browser.py
+git diff --check
+```
+The headless browser smoke requires installed Chrome and the existing local engine/checkpoint metadata. It sets its own isolated database, CPU-only engine runs, a disposable browser profile and a random local port. It does not alter the user's personal saved games.
+
+### Version control and change control
+`git tag -n` lists local released versions; `git log --oneline --decorate` shows the complete history; `git diff v1.4..v1.5` reviews a specific release delta. To run an earlier release without modifying current development, create a new worktree from the desired tag and launch its supported entry point with isolated history. The initial v1.0 is the original baseline and predates the dev launcher. Do not reset or force-push branches, move tags, or delete local changes. Revert a faulty commit in a new feature branch, run tests and assign a fresh release. Public deployment, authentication, quotas, secure artifact execution, licensing and hosted-versus-local compute are explicit future decisions.
