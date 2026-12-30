@@ -669,3 +669,20 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .graph-canvas.graph-manual{min-width:0}
 .graph-canvas{box-sizing:border-box;margin-inline:auto}
 @media(max-width:650px){.graph-navigation{grid-template-columns:minmax(0,1fr) 96px;gap:8px;padding:8px}.graph-zoom-controls .ghost{padding:7px 8px;min-height:40px}.graph-viewport{max-height:460px}.graph-map-panel small{font-size:10px}#graph-minimap{height:84px}}
+
+.diag-suite-picker{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0 18px}
+.diag-suite-picker .ghost{text-align:left;display:flex;flex-direction:column;gap:7px;padding:14px;min-width:0;min-height:76px}
+.diag-suite-picker .ghost small{font-size:11px;overflow-wrap:anywhere;color:#bac9dc}
+.diag-suite-picker .selected{border-color:#ff987e;background:#513534}
+.diag-proof{padding:12px;border:1px solid #415873;background:#13243a;border-radius:10px;display:grid;gap:8px;margin:10px 0}
+.diag-proof label{font-size:12px;color:#bdcde1}
+.diag-proof select{min-width:0;width:100%}
+.diag-proof-line{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.diag-proof-line button{font-size:12px;min-height:35px}
+@media(max-width:700px){.diag-suite-picker{grid-template-columns:minmax(0,1fr);gap:6px}.diag-suite-picker .ghost{min-height:55px;padding:10px}}
+
+.diag-square{position:relative}
+.diag-square .board-coord{z-index:1;pointer-events:none}
+.diag-view-caption{font-size:13px;color:#ecddcf;margin:8px 0 0;font-weight:650}
+.diag-evidence .diag-proof{max-width:440px}
+.diag-proof p{font-size:13px;color:#c1d0e2;line-height:1.5}

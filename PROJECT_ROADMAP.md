@@ -117,3 +117,6 @@ Training new models, public arbitrary-binary execution, publishing private weigh
 
 ## Graph navigation - 25 December 2026
 - v3.4 adds view-only zoom, fit/reset, layer focus and minimap, validated on desktop and mobile. Next work includes richer diagnostics and precise researcher workflows; further visual editor improvements should focus on undo/redo, complex graph organization and safe editing. Development proceeds in owner-started active sessions, not a daily routine.
+
+## Exact diagnostic expansion - 25 December 2026
+- v3.5 provides 20 synthetic positions across three rule-verified suites, including all legal replies for mate-in-two and one-ply mate defense; inspect counterexamples and proof continuations. Broader position distributions, reference-engine graded analysis and controlled reproducible suite extensions remain important.

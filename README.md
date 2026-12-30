@@ -2,15 +2,15 @@
 
 **Chess AI research and development platform**
 
-[![Version 3.4](https://img.shields.io/badge/release-v3.4-396e53)](https://github.com/Ishan9029/ChessLab/tree/v3.4)
+[![Version 3.5](https://img.shields.io/badge/release-v3.5-396e53)](https://github.com/Ishan9029/ChessLab/tree/v3.5)
 
 ChessLab brings chess play, engine comparison and research tools into one browser-based workspace. Its architecture evolved from an engine arena into a model-design and evaluation platform.
 
-## Version 3.4
+## Version 3.5
 
-Studio canvas zoom, fit, layer jump and interactive minimap.
+20 exact diagnostic positions across mate-in-one, mate-in-two and immediate-mate defense suites.
 
-The original release is preserved in the immutable [v3.4 tag](https://github.com/Ishan9029/ChessLab/tree/v3.4). This publication commit carries that local application source with improved setup documentation and source-control exclusions. These historical releases were tested locally when developed; the free hosted service intentionally remains on the previously verified release until 5.0 is ready.
+The original release is preserved in the immutable [v3.5 tag](https://github.com/Ishan9029/ChessLab/tree/v3.5). This publication commit carries that local application source with improved setup documentation and source-control exclusions. These historical releases were tested locally when developed; the free hosted service intentionally remains on the previously verified release until 5.0 is ready.
 
 ## Run locally
 
@@ -62,5 +62,6 @@ node --test tests/test_frontend.cjs
 | [3.2](https://github.com/Ishan9029/ChessLab/tree/v3.2) | Version Lab release notes with previous-version comparison |
 | [3.3](https://github.com/Ishan9029/ChessLab/tree/v3.3) | Benchmark evidence: move-by-move recorded-game replay, color-specific and complete-pair scores |
 | [3.4](https://github.com/Ishan9029/ChessLab/tree/v3.4) | Studio canvas zoom, fit, layer jump and interactive minimap |
+| [3.5](https://github.com/Ishan9029/ChessLab/tree/v3.5) | 20 exact diagnostic positions across mate-in-one, mate-in-two and immediate-mate defense suites |
 
 **Project: Ishan Ahmad.** Third-party assets and engines retain their respective licenses. No additional license is granted by this README.

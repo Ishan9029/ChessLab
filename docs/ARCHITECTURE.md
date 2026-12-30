@@ -94,3 +94,6 @@ GET /api/benchmarks/{run_id}/games/{game_number}/replay parses the stored game P
 
 ### Graph viewport (v3.4)
 The visual canvas now has a bounded internally scrollable viewport, layout-aware zoom, fit/reset, layer jump and interactive overview map. Viewport zoom and scroll do not enter the saved graph or architecture fingerprint. Screen-to-layout transforms normalize pointer movement and SVG connector coordinates at the current scale. Node positions remain logical pixels.
+
+### Multi-objective position diagnostics (v3.5)
+GET /api/diagnostics includes suite catalog; POST accepts a versioned suite ID with mate-in-one-v1 default. The rules-based original/synthetic fixtures are mirrored by color. Mate-in-two proofs enumerate all legal defending replies, and the immediate-mate defense suite accepts moves with no immediate opposing mate. Saved JSON includes objective, accepted moves, proof branches and counterexample where relevant; UI reads evidence without rerunning analysis.

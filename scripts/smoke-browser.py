@@ -328,6 +328,42 @@ def run():
                 shot("preview-diagnostic-mobile.png")
                 print("CPU-only diagnostic smoke: 8 positions per engine, verified replay, desktop/mobile:",result["summary"])
 
+                # Run both new exact suites with real installed CPU Stockfish.
+                for suite in ("mate-in-two-v1","defend-mate-v1"):
+                    previous=result["id"]
+                    js("document.querySelector('button[onclick=\"newDiagnostic()\"]').click()")
+                    wait_for(lambda:js("!!document.querySelector('.diag-suite-picker')"))
+                    js("chooseDiagSuite("+json.dumps(suite)+")")
+                    assert js("document.querySelector('.diag-suite .chip').textContent")=="6 positions"
+                    assert js("document.documentElement.scrollWidth<=innerWidth")
+                    js("window.scrollTo(0,0)");shot("preview-"+suite+"-setup.png")
+                    js("document.querySelector('button[onclick=\"startDiagnostic()\"]').click()")
+                    def new_result():
+                        run=diagnostic_finished()
+                        return run if run and run["id"]!=previous else None
+                    result=wait_for(new_result,timeout=60)
+                    assert result["status"]=="completed" and result["suite"]==suite and len(result["positions"])==6
+                    for side in ("a","b"):
+                        assert result["summary"][side]["tested"]==6
+                        assert result["summary"][side]["illegal"]==result["summary"][side]["error"]==0
+                    wait_for(lambda:js("document.querySelector('.diag-progress strong')?.textContent==='6 / 6 positions'"))
+                    if suite=="mate-in-two-v1":
+                        assert js("!!document.querySelector('.diag-proof')")
+                        js("diagMode('proof_mate')")
+                        assert js("document.querySelectorAll('.diag-highlight').length")==2
+                        final=chess.Board(result["positions"][0]["expected"][0]["proof"][0]["mate"]["fen"])
+                        expected_pieces={p.symbol()+" "+chess.square_name(i) for i,p in final.piece_map().items()}
+                        assert set(js("Array.from(document.querySelectorAll('.diag-square img')).map(x=>x.alt)"))==expected_pieces
+                    else:
+                        assert js("document.querySelector('.diag-detail').textContent.includes('prevents the opponent')")
+                    js("document.querySelector('.diag-evidence').scrollIntoView({block:'center'})")
+                    shot("preview-"+suite+"-evidence.png")
+                    assert js("document.documentElement.scrollWidth<=innerWidth")
+                    call("Emulation.setDeviceMetricsOverride", {"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
+                    js("document.querySelector('.diag-evidence').scrollIntoView({block:'center'})")
+                    shot("preview-"+suite+"-desktop.png")
+                    call("Emulation.setDeviceMetricsOverride", {"width":390,"height":844,"deviceScaleFactor":1,"mobile":True})
+                    print("Exact diagnostic suite:",suite,result["summary"])
                 # Model Studio: visual template, inspector edits, server validation and immutable revisions.
                 call("Emulation.setDeviceMetricsOverride", {"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
 
@@ -556,8 +592,12 @@ def run():
                 call("Emulation.setDeviceMetricsOverride", {"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
                 js("goHome()")
                 wait_for(lambda:js("document.getElementById('dashboard-stamp')?.textContent.startsWith('Updated')"))
-                assert js("document.querySelector('.dash-benchmark').textContent.includes('No scored outcomes')"),"Truncated benchmark must not look scored"
-                assert js("document.querySelector('.dash-diagnostic').textContent.includes('8 / 8')")
+                benchmark_summary=run["summary"]
+                expected_bench_text=("No scored outcomes" if not benchmark_summary["completed"] else f"A score {benchmark_summary['a_score']*100:.1f}% on scored outcomes")
+                assert js("document.querySelector('.dash-benchmark').textContent.includes("+json.dumps(expected_bench_text)+")"),"Dashboard must match actual scored games"
+                assert js("document.querySelector('.dash-benchmark').textContent.includes("+json.dumps("Excluded "+str(benchmark_summary["truncated"]+benchmark_summary["errors"]+benchmark_summary["cancelled"]))+")")
+                assert js("document.querySelector('.dash-diagnostic').textContent.includes('defend-mate-v1')")
+                assert js("document.querySelector('.dash-diagnostic').textContent.includes("+json.dumps(str(result["summary"]["a"]["solved"])+" / 6")+")")
                 assert js("document.querySelector('.dash-designs').textContent.includes('Revision')")
                 assert js("document.querySelectorAll('.dash-history-row').length")>=1
                 assert js("document.querySelectorAll('.heat-cell').length") == 28
