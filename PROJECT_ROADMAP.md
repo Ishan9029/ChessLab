@@ -101,3 +101,7 @@ Training new models, public arbitrary-binary execution, publishing private weigh
 
 ## Open Model Studio - 25 December 2026
 - Scope clarified: architecture workbench must not restrict users to SONOX or existing model types. Default general DAG editor provides supported layers, shape validation, editable research-inspired presets and versioned graph drafts. Exact family editor remains available. Arbitrary executable graph/code, exact external checkpoint adapters and training not yet implemented.
+
+## Training design and visual direction - 25 December 2026
+- Major v3.0 introduces visual configurable supervised/self-play pipeline, external training notebook generation and local notebook import/export. Training execution remains deferred. Supported current adapter is 19-plane / 4672 policy, optional value and code-free graph configuration; arbitrary Python remains as editable notebook cells, not magically inferred.
+- The owner supplied actual design references: see docs/DESIGN_DIRECTION.md for observed bento dashboards, restrained accent and luminous meaningful graph animation. Next design system iteration should use these references.

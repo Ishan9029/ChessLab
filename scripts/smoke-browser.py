@@ -433,6 +433,69 @@ def run():
                         shot("preview-studio-mobile.png")
                 print("Model Studio smoke: no-code graph, exact parameter delta, saved immutable revision, reopened older design, desktop/mobile.")
 
+                # Visual training workflow and notebook round-trip, never execute training.
+                call("Emulation.setDeviceMetricsOverride", {"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
+                js("document.querySelector('button[onclick=\"goTraining()\"]').click()")
+                wait_for(lambda:js("document.getElementById('training-valid')?.textContent==='Ready to export'"))
+                assert js("document.querySelectorAll('[data-training-id]').length")==5
+                # Change MCTS simulations visually and reorder the checkpoint stage.
+                js("document.querySelectorAll('[data-training-id] .training-stage-main')[3].click()")
+                js("document.getElementById('train-simulations').value='16';document.getElementById('train-simulations').dispatchEvent(new Event('change'))")
+                wait_for(lambda:js("document.getElementById('training-valid').textContent==='Ready to export'"))
+                js("document.querySelectorAll('[data-training-id]')[2].querySelector('.training-stage-controls button').click()")
+                wait_for(lambda:js("document.getElementById('training-valid').textContent==='Ready to export'"))
+                js("window.scrollTo(0,0)");shot("preview-training-workflow.png")
+                js("document.querySelector('.training-workspace').scrollIntoView({block:'start'})");shot("preview-training-flow.png")
+                downloads=Path(temp)/"downloads";downloads.mkdir()
+                call("Browser.setDownloadBehavior",{"behavior":"allow","downloadPath":str(downloads)})
+                js("document.getElementById('training-export').click()")
+                notebook_file=wait_for(lambda:next(iter(downloads.glob("*.ipynb")),None),timeout=30)
+                book=json.loads(notebook_file.read_text(encoding="utf-8"))
+                spec=book["metadata"]["chesslab_training"]["workflow"]
+                assert [st["kind"] for st in spec["stages"]]==["supervised","checkpoint","evaluate","selfplay","checkpoint"]
+                assert spec["stages"][3]["params"]["simulations"]==16
+                assert "RUN_TRAINING = False" in "".join(book["cells"][1]["source"])
+                js("document.querySelector('.training-tabs button:nth-child(2)').click()")
+                def import_file(path):
+                    doc=call("DOM.getDocument")["root"]["nodeId"]
+                    target=call("DOM.querySelector",{"nodeId":doc,"selector":"input[type=file]"})["nodeId"]
+                    assert target
+                    call("DOM.setFileInputFiles",{"nodeId":target,"files":[str(path)]})
+                import_file(notebook_file)
+                wait_for(lambda:js("document.querySelectorAll('[data-nb-index]').length>10"))
+                js("document.querySelector('button[onclick=\"notebookWorkflow()\"]').click()")
+                wait_for(lambda:js("document.getElementById('training-valid')?.textContent==='Ready to export'"))
+                assert js("document.querySelectorAll('[data-training-id]').length")==5
+                js("document.querySelector('.training-tabs button:nth-child(2)').click()")
+                arbitrary=Path(temp)/"example.ipynb"
+                arbitrary.write_text(json.dumps({"nbformat":4,"nbformat_minor":5,"metadata":{"custom":"preserve"},
+                    "cells":[{"cell_type":"markdown","id":"one","metadata":{"tag":"keep"},"source":["# Test notebook"]},
+                    {"cell_type":"code","id":"two","metadata":{"arbitrary":True},"source":["print('not executed')"],"execution_count":7,"outputs":[{"output_type":"stream","name":"stdout","text":"old result"}]},
+                    {"cell_type":"raw","id":"three","metadata":{},"source":["keep raw"]}]}),encoding="utf-8")
+                import_file(arbitrary)
+                wait_for(lambda:js("document.querySelectorAll('[data-nb-index]').length===3"))
+                js("document.querySelector('[data-nb-index=\"1\"] .training-stage-controls button').click()")
+                assert js("document.querySelector('[data-nb-index=\"0\"] strong').textContent.includes('not executed')")
+                js("document.querySelector('[data-nb-index=\"0\"] .training-stage-main').click()")
+                js("document.getElementById('nb-source').value=\"print('edited but not executed')\";document.getElementById('nb-source').dispatchEvent(new Event('change'))")
+                js("document.getElementById('notebook-download').click()")
+                edited_path=wait_for(lambda:next(iter(downloads.glob("example-edited*.ipynb")),None),timeout=30)
+                edited=json.loads(edited_path.read_text(encoding="utf-8"))
+                assert edited["metadata"]["custom"]=="preserve"
+                assert [cell["id"] for cell in edited["cells"]]==["two","one","three"]
+                assert edited["cells"][0]["metadata"]["arbitrary"] and edited["cells"][0]["source"]=="print('edited but not executed')"
+                assert edited["cells"][0]["execution_count"] is None and edited["cells"][0]["outputs"]==[]
+                assert edited["cells"][1]["metadata"]["tag"]=="keep" and edited["cells"][2]["source"]==["keep raw"]
+                shot("preview-notebook-editor.png")
+                for tab in (0,1):
+                    js(f"document.querySelectorAll('.training-tabs button')[{tab}].click()")
+                    for w,h,mobile in ((1366,768,False),(768,1024,True),(390,844,True),(320,640,True)):
+                        call("Emulation.setDeviceMetricsOverride", {"width":w,"height":h,"deviceScaleFactor":1,"mobile":mobile})
+                        assert js("document.documentElement.scrollWidth<=innerWidth"),f"Training UI overflow at {w}"
+                        if w==390 and tab==0:
+                            js("window.scrollTo(0,0)");shot("preview-training-mobile.png")
+                print("Training workflow smoke: edit/reorder stages, actual portable IPYNB download, managed round-trip, arbitrary notebook cells reordered/edited/exported without execution, responsive screens.")
+
         finally:
             if browser is not None:
                 browser.terminate()
