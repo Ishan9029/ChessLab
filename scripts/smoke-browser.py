@@ -247,6 +247,12 @@ def run():
                     js(f"document.getElementById('benchEng{side}').value='stockfish'; document.getElementById('benchEng{side}').dispatchEvent(new Event('change'))")
                     js(f"document.getElementById('benchLevel{side}').value='0'; document.getElementById('benchLevel{side}').dispatchEvent(new Event('change'))")
                 js("document.getElementById('benchPlies').value='40'; document.getElementById('benchPlies').dispatchEvent(new Event('change'))")
+                js("document.getElementById('benchOpening').value='mixed-openings-v1';document.getElementById('benchOpening').dispatchEvent(new Event('change'))")
+                js("document.getElementById('benchGames').value='4';document.getElementById('benchGames').dispatchEvent(new Event('change'))")
+                assert js("document.querySelectorAll('.opening-plan-grid article').length")==2
+                assert js("document.querySelector('.opening-plan-grid').textContent.includes('Sicilian Defense')")
+                js("document.getElementById('benchGames').value='2';document.getElementById('benchGames').dispatchEvent(new Event('change'))")
+                assert js("document.querySelectorAll('.opening-plan-grid article').length")==1
                 shot("preview-benchmarks.png")
                 js("document.querySelector('button[onclick=\"startBenchmark()\"]').click()")
                 wait_for(lambda: js("!!document.querySelector('.spectator-section .board')"),timeout=20)
@@ -261,6 +267,10 @@ def run():
                 assert run["status"]=="completed", run
                 assert len(run["games"])==2
                 assert [g["a_color"] for g in run["games"]]==["white","black"]
+                assert run["opening_suite"]=="mixed-openings-v1"
+                assert run["games"][0]["opening"]==run["games"][1]["opening"]==run["opening_plan"][0]
+                assert run["opening_plan"][0]["book_plies"]==6
+                assert all(g["engine_plies"]<=40 and g["plies"]-g["engine_plies"]==6 for g in run["games"])
                 assert not run["summary"]["errors"]
                 assert sum(run["summary"][k] for k in ("a_wins","b_wins","draws","truncated"))==2
                 assert run["engine_a"]["artifact"]["sha256"]==run["engine_b"]["artifact"]["sha256"]
@@ -275,6 +285,9 @@ def run():
                 js("document.getElementById('brNext').click()")
                 assert js("document.querySelectorAll('.benchmark-replay-board .last').length")==2
                 assert js("document.getElementById('brSlider').value") == "1"
+                assert js("document.querySelector('[data-replay-ply=\"1\"]').textContent.includes('Book')")
+                assert js("document.querySelector('.benchmark-replay').textContent.includes('prescribed plies')")
+
                 js("document.getElementById('brLast').click()")
                 expected = chess.Board(run["games"][0]["position"]["fen"])
                 labels = js("Array.from(document.querySelectorAll('.benchmark-replay-board .sq')).map(s=>s.getAttribute('aria-label'))")

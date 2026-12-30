@@ -54,7 +54,7 @@ const state = {
   benchmarkReplay: null, benchmarkReplayRequest: 0,
   benchmarkActive: false,
   benchmarkGames: 2,
-  benchmarkPlies: 160,
+  benchmarkPlies: 160, benchmarkOpeningId:"initial-v1", benchmarkOpeningSuites:[],
   benchmarkError: "",
   benchmarkTimer: null,
   benchmarkStarting: false,
@@ -157,7 +157,7 @@ function nav() {
     ["Studio","goGraph()","graph"],["Training","goTraining()","training"],["History","goHistory()","history"]
   ];
   const active=state.view==="studio"?"graph":state.view==="replay"?"history":state.view;
-  return `<header class="topbar research-nav"><button class="brand research-brand" onclick="goHome()" aria-label="ChessLab home"><span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="5" width="22" height="22" rx="5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9 16h14M16 9v14M9 9l14 14" stroke="currentColor" stroke-width="1.3" opacity=".8"/><circle cx="9" cy="9" r="2.4" fill="currentColor"/><circle cx="23" cy="23" r="2.4" fill="currentColor"/><circle cx="16" cy="16" r="3" fill="currentColor"/></svg></span><span class="brand-word">Chess<span>Lab</span></span><small class="version-tag">v3.5</small></button>
+  return `<header class="topbar research-nav"><button class="brand research-brand" onclick="goHome()" aria-label="ChessLab home"><span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="5" width="22" height="22" rx="5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9 16h14M16 9v14M9 9l14 14" stroke="currentColor" stroke-width="1.3" opacity=".8"/><circle cx="9" cy="9" r="2.4" fill="currentColor"/><circle cx="23" cy="23" r="2.4" fill="currentColor"/><circle cx="16" cy="16" r="3" fill="currentColor"/></svg></span><span class="brand-word">Chess<span>Lab</span></span><small class="version-tag">v3.6</small></button>
   <nav aria-label="Main navigation">${items.map(([label,action,view])=>`<button class="ghost nav-item ${active===view?"nav-current":""}" onclick="${action}" ${active===view?'aria-current="page"':""}>${label}</button>`).join("")}</nav></header>`;
 }
 
@@ -379,7 +379,7 @@ async function goBenchmarks() {
   try {
     await loadMeta();
     const result = await api("/api/benchmarks");
-    state.benchmarkRuns = result.runs || [];
+    state.benchmarkRuns = result.runs || [];state.benchmarkOpeningSuites=result.opening_suites||[];
     state.benchmarkActive = result.active;
     if (state.view !== "benchmarks") return;
     if (state.benchmarkRun) await openBenchmark(state.benchmarkRun.id);
@@ -430,7 +430,7 @@ window.startBenchmark = async () => {
     const run = await api("/api/benchmarks",{method:"POST",body:JSON.stringify({
       engine_a:{id:f.engineA,level:f.levelA,model_file:f.modelA||undefined},
       engine_b:{id:f.engineB,level:f.levelB,model_file:f.modelB||undefined},
-      games:state.benchmarkGames,max_plies:state.benchmarkPlies
+      games:state.benchmarkGames,max_plies:state.benchmarkPlies,opening_suite:state.benchmarkOpeningId
     })});
     state.benchmarkActive = true;
     await openBenchmark(run.id);
@@ -565,7 +565,17 @@ function renderDiagResult(){
 }
 function benchmarkRunList() {
   return `<div class="benchmark-list"><h2>Saved runs</h2>
-    ${state.benchmarkRuns.map(run=>`<button class="benchmark-row" data-run-id="${escapeHTML(run.id)}"><span><strong>${escapeHTML(run.engine_a.name)} vs ${escapeHTML(run.engine_b.name)}</strong><small>${escapeHTML(run.created_at.slice(0,16).replace("T"," "))} · ${run.requested_games} games</small></span><span class="chip">${escapeHTML(run.status)}</span><span>↗</span></button>`).join("")||'<p class="quiet">No runs yet. Start a paired comparison to see its results here.</p>'}</div>`;
+    ${state.benchmarkRuns.map(run=>`<button class="benchmark-row" data-run-id="${escapeHTML(run.id)}"><span><strong>${escapeHTML(run.engine_a.name)} vs ${escapeHTML(run.engine_b.name)}</strong><small>${escapeHTML(run.created_at.slice(0,16).replace("T"," "))} · ${run.requested_games} games · ${escapeHTML(run.opening_suite||"initial-v1")}</small></span><span class="chip">${escapeHTML(run.status)}</span><span>↗</span></button>`).join("")||'<p class="quiet">No runs yet. Start a paired comparison to see its results here.</p>'}</div>`;
+}
+function openingPlanHTML(){
+  const suite=state.benchmarkOpeningSuites.find(s=>s.id===state.benchmarkOpeningId);
+  if(!suite)return "";
+  const pairs=Array.from({length:state.benchmarkGames/2},(_,i)=>suite.openings[i%suite.openings.length]);
+  return `<section class="opening-plan"><div class="section-heading"><div><span class="eyebrow">MATCH DESIGN</span><h3>Identical opening, reversed colors</h3><p class="quiet">${escapeHTML(suite.description)} Each pair is played once with A as White and once as Black.${suite.openings.length>1?` ${Math.min(pairs.length,suite.openings.length)} of ${suite.openings.length} distinct openings; ${suite.openings.length*2} games covers every opening once.`:""}</p></div><span class="chip">${pairs.length} pair${pairs.length===1?"":"s"}</span></div><div class="opening-plan-grid">${pairs.map((o,i)=>`<article><small>PAIR ${i+1} · GAMES ${i*2+1} & ${i*2+2}</small><strong>${escapeHTML(o.title)}</strong><code>${escapeHTML(o.san.join(" ")||"Standard start")}</code></article>`).join("")}</div></section>`;
+}
+function recordedOpeningPlan(r){
+  if(!r.opening_plan)return "";
+  return `<section class="benchmark-result"><div class="eyebrow">REPRODUCIBLE MATCH DESIGN</div><h2>Opening pair coverage</h2><p class="quiet">${escapeHTML(r.opening_suite)} · ${r.max_plies} engine plies per game maximum. Prescribed moves are not counted as engine decisions.</p><div class="opening-plan-grid">${r.opening_plan.map(o=>{const pair=r.games.filter(g=>o.games.includes(g.game)),scored=pair.filter(g=>["a_win","b_win","draw"].includes(g.outcome));return `<article><small>PAIR ${o.pair} · ${pair.length}/2 RECORDED</small><strong>${escapeHTML(o.title)}</strong><code>${escapeHTML(o.san.join(" ")||"Standard start")}</code><span>${scored.length}/2 scored · ${pair.length-scored.length} excluded</span></article>`;}).join("")}</div></section>`;
 }
 function renderBenchmarks() {
   if(state.benchmarkRun){renderBenchmarkResult();return;}
@@ -576,8 +586,10 @@ function renderBenchmarks() {
     <div class="benchmark-config">
       <div class="comparison-grid">${benchmarkCompetitor("A")}${benchmarkCompetitor("B")}</div>
       <div class="benchmark-settings"><div class="field"><label for="benchGames">Games (even for color balance)</label><select id="benchGames">${[2,4,6,8,10,12,20].map(n=>`<option value="${n}" ${n===state.benchmarkGames?"selected":""}>${n} games</option>`).join("")}</select></div>
-      <div class="field"><label for="benchPlies">Maximum plies per game</label><select id="benchPlies">${[40,80,120,160,200,300].map(n=>`<option value="${n}" ${n===state.benchmarkPlies?"selected":""}>${n} plies</option>`).join("")}</select></div></div>
-      <p class="benchmark-method"><strong>Method:</strong> both games start from the initial position; A and B alternate colors. Each uses its selected strength preset, not a calibrated equal-compute budget. Games reaching the ply limit, errors, and cancellations are excluded from win/draw/loss scoring. This is not an Elo estimate.</p>
+      <div class="field"><label for="benchPlies">Maximum engine plies per game</label><select id="benchPlies">${[40,80,120,160,200,300].map(n=>`<option value="${n}" ${n===state.benchmarkPlies?"selected":""}>${n} plies</option>`).join("")}</select></div></div>
+      <div class="field"><label for="benchOpening">Opening suite</label><select id="benchOpening">${state.benchmarkOpeningSuites.map(s=>`<option value="${escapeHTML(s.id)}" ${s.id===state.benchmarkOpeningId?"selected":""}>${escapeHTML(s.title)} · ${escapeHTML(s.id)}</option>`).join("")}</select></div>
+      ${openingPlanHTML()}
+      <p class="benchmark-method"><strong>Method:</strong> each pair starts with the same prescribed opening and swaps colors. Each uses its selected strength preset, not a calibrated equal-compute budget. Prescribed opening moves are excluded from engine latency and ply limit. Games reaching the limit, errors, and cancellations are excluded from scoring. This is not an Elo estimate.</p>
       ${paused?'<p class="comparison-hint">End active play sessions or wait for the current benchmark before starting another run.</p>':""}
       <p class="err" role="status">${escapeHTML(state.benchmarkError)}</p>
       <button class="primary" onclick="startBenchmark()" ${paused||!valid||state.benchmarkStarting?"disabled":""}>${state.benchmarkStarting?"Starting…":"Start benchmark"}</button>
@@ -589,8 +601,9 @@ function renderBenchmarks() {
     if(model)model.onchange=()=>{state.form["model"+side]=model.value;};
     if(level)level.onchange=()=>{state.form["level"+side]=Number(level.value);};
   }
-  document.getElementById("benchGames").onchange=e=>{state.benchmarkGames=Number(e.target.value);};
+  document.getElementById("benchGames").onchange=e=>{state.benchmarkGames=Number(e.target.value);renderBenchmarks();};
   document.getElementById("benchPlies").onchange=e=>{state.benchmarkPlies=Number(e.target.value);};
+  document.getElementById("benchOpening").onchange=e=>{state.benchmarkOpeningId=e.target.value;renderBenchmarks();};
   app.querySelectorAll("[data-run-id]").forEach(btn=>btn.onclick=()=>openBenchmark(btn.dataset.runId));
 }
 function spectatorHTML(r) {
@@ -604,7 +617,7 @@ function spectatorHTML(r) {
       ${renderBoard({fen:p.fen,lastMove:p.last_move,check:p.check,turn:p.turn,orientation:"white"},false)}
       <div class="spectator-player"><span class="color-token white-token"></span><strong>${escapeHTML(white.name)}</strong><small>White / ${p.a_color==="white"?"A":"B"}</small></div></div>
     <div class="spectator-details"><div class="eyebrow">POSITION</div><strong class="spectator-ply">Ply ${p.ply}</strong><p>${live?escapeHTML(p.turn)+" to move":"Final snapshot"}</p>
-      <div class="last-move-label"><span>Last move</span><strong>${escapeHTML(p.last_san||"Starting position")}</strong><small>${p.last_move?escapeHTML(p.last_move.slice(0,2))+" to "+escapeHTML(p.last_move.slice(2,4)):""}</small></div>
+      ${p.opening?`<p class="quiet">Opening: ${escapeHTML(p.opening)} · ${p.engine_ply} engine plies</p>`:""}<div class="last-move-label"><span>Last move</span><strong>${escapeHTML(p.last_san||"Starting position")}</strong><small>${p.last_move?escapeHTML(p.last_move.slice(0,2))+" to "+escapeHTML(p.last_move.slice(2,4)):""}</small></div>
       <div class="spectator-progress"><strong>${r.games.length} / ${r.requested_games} recorded</strong><progress max="${r.requested_games}" value="${r.games.length}"></progress>${live?`<button class="ghost" onclick="cancelBenchmark()" ${r.cancel_requested?"disabled":""}>${r.cancel_requested?"Cancellation requested":"Cancel after current search"}</button>`:""}</div><p class="quiet">Tracks the authoritative game position without affecting engine search. Fast games may advance several moves between updates.</p></div></div></section>`;
 }
 function pairedEvidenceHTML(r) {
@@ -617,7 +630,7 @@ function benchmarkReplayHTML(r) {
   if(benchmarkInProgress(r)||!r.games.length) return "";
   const game=state.benchmarkReplay?.game;
   return `<section class="benchmark-result benchmark-replay"><div class="section-heading"><div><div class="eyebrow">RECORDED EVIDENCE</div><h2>Replay a benchmark game</h2><p class="quiet">Inspect every recorded move, including games excluded from scoring.</p></div></div>
-    <div class="field"><label for="benchmarkReplayGame">Recorded game</label><select id="benchmarkReplayGame" onchange="loadBenchmarkReplay(Number(this.value))"><option value="0">Choose a game</option>${r.games.map(g=>`<option value="${g.game}" ${g.game===game?"selected":""}>Game ${g.game} · A as ${escapeHTML(g.a_color)} · ${escapeHTML(g.reason)}</option>`).join("")}</select></div>
+    <div class="field"><label for="benchmarkReplayGame">Recorded game</label><select id="benchmarkReplayGame" onchange="loadBenchmarkReplay(Number(this.value))"><option value="0">Choose a game</option>${r.games.map(g=>`<option value="${g.game}" ${g.game===game?"selected":""}>Game ${g.game} · A as ${escapeHTML(g.a_color)} · ${escapeHTML(g.opening?.title||"Starting position")} · ${escapeHTML(g.reason)}</option>`).join("")}</select></div>
     <p id="benchmarkReplayStatus" class="quiet" role="status"></p><div id="benchmarkReplayContent"></div></section>`;
 }
 window.loadBenchmarkReplay = async (game) => {
@@ -646,7 +659,7 @@ function paintBenchmarkReplay(build=false) {
   const frame=replay.frames[replay.index], last=replay.frames.length-1;
   if(build||!container.querySelector(".benchmark-replay-board")){
     container.innerHTML=`<div class="spectator-grid"><div class="spectator-boardcol"><div class="benchmark-replay-board"></div><div class="replay-nav"><button class="ghost" id="brFirst" onclick="seekBenchmarkReplay(0)" aria-label="First position">First</button><button class="ghost" id="brPrev" onclick="stepBenchmarkReplay(-1)" aria-label="Previous move">Prev</button><button class="ghost" id="brNext" onclick="stepBenchmarkReplay(1)" aria-label="Next move">Next</button><button class="ghost" id="brLast" onclick="seekBenchmarkReplay(${last})" aria-label="Last position">Last</button><button class="ghost" onclick="flipBenchmarkReplay()">Flip</button></div><label for="brSlider" class="quiet">Position in recorded game</label><input type="range" id="brSlider" min="0" max="${last}" value="0" oninput="seekBenchmarkReplay(Number(this.value))"></div>
-      <div class="spectator-details"><div class="eyebrow">GAME ${replay.game} / A AS ${escapeHTML(replay.a_color.toUpperCase())}</div><strong id="brPosition" class="spectator-ply" aria-live="polite"></strong><p id="brMove"></p><p class="quiet">${escapeHTML(replay.reason)} · ${last} recorded plies</p><div class="benchmark-replay-moves" aria-label="Recorded moves">${replay.frames.map((f,i)=>`<button class="ghost" data-replay-ply="${i}" onclick="seekBenchmarkReplay(${i})">${i?i+". "+escapeHTML(f.last_san):"Start"}</button>`).join("")}</div></div></div>`;
+      <div class="spectator-details"><div class="eyebrow">GAME ${replay.game} / A AS ${escapeHTML(replay.a_color.toUpperCase())}</div><strong id="brPosition" class="spectator-ply" aria-live="polite"></strong><p id="brMove"></p><p class="quiet">${escapeHTML(replay.reason)} · ${last} recorded plies</p>${replay.opening?`<p class="quiet">${escapeHTML(replay.opening.title)} · ${replay.opening.book_plies} prescribed plies, then engine moves.</p>`:""}<div class="benchmark-replay-moves" aria-label="Recorded moves">${replay.frames.map((f,i)=>`<button class="ghost" data-replay-ply="${i}" onclick="seekBenchmarkReplay(${i})">${i?i+". "+escapeHTML(f.last_san)+(i<=(replay.opening?.book_plies||0)?" · Book":""):"Start"}</button>`).join("")}</div></div></div>`;
   }
   const slot=container.querySelector(".benchmark-replay-board");
   const previous=replay.paint, current={id:r.id+":replay:"+replay.game,fen:frame.fen,ply:frame.ply,lastMove:frame.last_move,flip:replay.flip};
@@ -704,9 +717,10 @@ function renderBenchmarkResult(){
       <div class="hero-actions"><a class="ghost benchmark-link" href="/api/benchmarks/${encodeURIComponent(r.id)}/pgn" download>Download PGN</a><a class="ghost benchmark-link" href="/api/benchmarks/${encodeURIComponent(r.id)}" download="chesslab-run-${escapeHTML(r.id)}.json">Download run manifest (JSON)</a></div>
     </section>
     ${pairedEvidenceHTML(r)}
+    ${recordedOpeningPlan(r)}
     ${benchmarkReplayHTML(r)}
-    <section class="benchmark-result"><details><summary>Run configuration and artifact fingerprints</summary><div class="comparison-grid manifest-grid">${fingerprint(r.engine_a)}${fingerprint(r.engine_b)}</div><p class="quiet">SHA-256 identifies the selected checkpoint or primary engine binary at run start. Additional UCI resources, opening suites, seeds, and hardware metadata will be added in a later reproducibility release.</p></details></section>
-    <section class="benchmark-result"><h2>Game results</h2><div class="table-scroll"><table class="benchmark-table"><thead><tr><th>Game</th><th>A color</th><th>Outcome</th><th>Plies</th><th>Reason</th></tr></thead><tbody>${r.games.map(g=>`<tr><td>${g.game}</td><td>${escapeHTML(g.a_color)}</td><td>${escapeHTML(labels[g.outcome]||g.outcome)}</td><td>${g.plies}</td><td>${escapeHTML(g.reason)}</td></tr>`).join("")||'<tr><td colspan="5">Waiting for the first game</td></tr>'}</tbody></table></div></section>
+    <section class="benchmark-result"><details><summary>Run configuration and artifact fingerprints</summary><div class="comparison-grid manifest-grid">${fingerprint(r.engine_a)}${fingerprint(r.engine_b)}</div><p class="quiet">SHA-256 identifies the selected checkpoint or primary engine binary at run start. Additional UCI resources, random seeds, and hardware metadata will be added in a later reproducibility release.</p></details></section>
+    <section class="benchmark-result"><h2>Game results</h2><div class="table-scroll"><table class="benchmark-table"><thead><tr><th>Game</th><th>A color</th><th>Opening</th><th>Outcome</th><th>Engine plies</th><th>Reason</th></tr></thead><tbody>${r.games.map(g=>`<tr><td>${g.game}</td><td>${escapeHTML(g.a_color)}</td><td>${escapeHTML(g.opening?.title||"Starting position")}</td><td>${escapeHTML(labels[g.outcome]||g.outcome)}</td><td>${g.engine_plies??g.plies}</td><td>${escapeHTML(g.reason)}</td></tr>`).join("")||'<tr><td colspan="6">Waiting for the first game</td></tr>'}</tbody></table></div></section>
     <p class="err" role="status">${escapeHTML(state.benchmarkError)}</p></main>`;
   const board = app.querySelector(".spectator-section .board");
   if (sameBoard && board) board.replaceWith(oldBoard);
