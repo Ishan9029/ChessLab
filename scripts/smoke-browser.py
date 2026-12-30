@@ -1,5 +1,6 @@
 """Local headless browser smoke test; uses no real games or GPU inference."""
 import base64
+import chess
 import json
 import os
 from pathlib import Path
@@ -266,6 +267,26 @@ def run():
                 wait_for(lambda: js("!!document.querySelector('.benchmark-metrics') && Array.from(document.querySelectorAll('.benchmark-result h2')).some(x=>x.textContent.includes('2 / 2'))"))
                 assert run["spectator"] == run["games"][-1]["position"]
                 assert js("document.querySelector('.spectator-ply').textContent") == f"Ply {run['spectator']['ply']}"
+                wait_for(lambda: js("!!document.getElementById('benchmarkReplayGame')"))
+                js("document.getElementById('benchmarkReplayGame').value='1'; document.getElementById('benchmarkReplayGame').dispatchEvent(new Event('change'))")
+                wait_for(lambda: js("!!document.querySelector('#brPosition')"))
+                assert js("document.querySelectorAll('.benchmark-replay-board .sq').length")==64
+                assert js("document.getElementById('brPosition').textContent") == f"Ply 0 / {run['games'][0]['plies']}"
+                js("document.getElementById('brNext').click()")
+                assert js("document.querySelectorAll('.benchmark-replay-board .last').length")==2
+                assert js("document.getElementById('brSlider').value") == "1"
+                js("document.getElementById('brLast').click()")
+                expected = chess.Board(run["games"][0]["position"]["fen"])
+                labels = js("Array.from(document.querySelectorAll('.benchmark-replay-board .sq')).map(s=>s.getAttribute('aria-label'))")
+                assert set(labels) == {chess.square_name(i)+" "+(expected.piece_at(i).symbol() if expected.piece_at(i) else "empty") for i in chess.SQUARES}
+                js("document.querySelector('.benchmark-replay button[onclick=\"flipBenchmarkReplay()\"]').click()")
+                assert js("document.querySelector('.benchmark-replay-board .sq').dataset.sq === '7'")
+                js("document.getElementById('benchmarkReplayGame').value='2'; document.getElementById('benchmarkReplayGame').dispatchEvent(new Event('change'))")
+                wait_for(lambda: js("document.querySelector('.benchmark-replay .spectator-details .eyebrow')?.textContent.includes('GAME 2 / A AS BLACK')"))
+                assert js("document.getElementById('brSlider').value")=="0"
+                assert js("document.querySelector('.pair-evidence').textContent.includes('Fully scored pairs')")
+                js("document.querySelector('.benchmark-replay').scrollIntoView()")
+                shot("preview-benchmark-replay.png")
                 shot("preview-benchmark-results.png")
                 call("Emulation.setDeviceMetricsOverride", {"width":390,"height":844,"deviceScaleFactor":1,"mobile":True})
                 assert js("document.documentElement.scrollWidth <= innerWidth")

@@ -91,6 +91,10 @@ def test_api_background_run_and_record(monkeypatch,tmp_path):
     assert run["engine_a"]["artifact"]["sha256"] == hashlib.sha256(b"A").hexdigest()
     assert run["engine_b"]["artifact"]["sha256"] == hashlib.sha256(b"B").hexdigest()
     assert c.get("/api/benchmarks/"+jid+"/pgn").text.count("[Round ") == 2
+    replay = c.get(f"/api/benchmarks/{jid}/games/1/replay").json()
+    assert [f["last_san"] for f in replay["frames"]] == [None,"f3","e5","g4","Qh4#"]
+    assert replay["frames"][-1]["fen"] == run["games"][0]["position"]["fen"]
+    assert c.get(f"/api/benchmarks/{jid}/games/9/replay").status_code == 404
     assert bench.BenchmarkManager(tmp_path/"runs").get(jid)["status"] == "completed"
     assert c.get("/api/benchmarks").json()["runs"][0]["id"] == jid
 
@@ -216,3 +220,25 @@ def test_live_spectator_snapshot_before_benchmark_finishes(monkeypatch, tmp_path
     assert final["status"] == "completed"
     assert final["spectator"] == final["games"][-1]["position"]
     assert final["spectator"]["game"] == 2
+
+def test_replay_truncated_and_invalid_manifest():
+    import pytest
+    game = bench.play_one(competitor("A"),competitor("B"),True,1,2,threading.Event(),factory(ScriptedPlayer))
+    frames = bench.replay_frames(game)
+    assert game["outcome"] == "truncated" and len(frames) == 3
+    assert frames[0]["fen"] == chess.Board().fen()
+    with pytest.raises(ValueError):
+        bench.replay_frames({**game, "plies": 999})
+
+def test_pair_evidence_excludes_incomplete_pair_but_keeps_color_stats():
+    games = [{"game": 1, "a_color":"white", "outcome":"a_win"},
+             {"game": 2, "a_color":"black", "outcome":"draw"},
+             {"game": 3, "a_color":"white", "outcome":"b_win"},
+             {"game": 4, "a_color":"black", "outcome":"truncated"}]
+    e = bench.paired_evidence(games)
+    assert e["complete_pairs"] == e["incomplete_pairs"] == 1
+    assert e["pair_score_a"] == .75
+    assert e["by_color"]["white"]["score"] == .5
+    assert e["by_color"]["black"]["score"] == .5
+    assert e["by_color"]["black"]["scored"] == 1
+    assert bench.paired_evidence([])["pair_score_a"] is None

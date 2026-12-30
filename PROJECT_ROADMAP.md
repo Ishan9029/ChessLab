@@ -111,3 +111,6 @@ Training new models, public arbitrary-binary execution, publishing private weigh
 
 ## Release notes viewer - 25 December 2026
 - Version 3.2 adds in-app version rationale, prior version and source diff summary to the local test environment. Maintained journal and changelog remain canonical documentation.
+
+## Benchmark evidence and continuous improvement - 25 December 2026
+- v3.3 adds full recorded-game PGN replay and descriptive per-color/fully-scored-pair metrics. Existing feature regression suite rechecked; see journal for specific coverage. Future: controlled opening suites, repeatable run configurations, uncertainty and reference engine diagnostics; evaluate graph viewport zoom/minimap and safe architecture editing ergonomics. Continuous improvement should be evidence-led, preserve old releases, and prioritize meaningful user workflows over cosmetic churn.

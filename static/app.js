@@ -51,6 +51,7 @@ const state = {
   replay: null,
   benchmarkRuns: [],
   benchmarkRun: null,
+  benchmarkReplay: null, benchmarkReplayRequest: 0,
   benchmarkActive: false,
   benchmarkGames: 2,
   benchmarkPlies: 160,
@@ -156,7 +157,7 @@ function nav() {
     ["Studio","goGraph()","graph"],["Training","goTraining()","training"],["History","goHistory()","history"]
   ];
   const active=state.view==="studio"?"graph":state.view==="replay"?"history":state.view;
-  return `<header class="topbar research-nav"><button class="brand research-brand" onclick="goHome()" aria-label="ChessLab home"><span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="5" width="22" height="22" rx="5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9 16h14M16 9v14M9 9l14 14" stroke="currentColor" stroke-width="1.3" opacity=".8"/><circle cx="9" cy="9" r="2.4" fill="currentColor"/><circle cx="23" cy="23" r="2.4" fill="currentColor"/><circle cx="16" cy="16" r="3" fill="currentColor"/></svg></span><span class="brand-word">Chess<span>Lab</span></span><small class="version-tag">v3.2</small></button>
+  return `<header class="topbar research-nav"><button class="brand research-brand" onclick="goHome()" aria-label="ChessLab home"><span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="5" width="22" height="22" rx="5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9 16h14M16 9v14M9 9l14 14" stroke="currentColor" stroke-width="1.3" opacity=".8"/><circle cx="9" cy="9" r="2.4" fill="currentColor"/><circle cx="23" cy="23" r="2.4" fill="currentColor"/><circle cx="16" cy="16" r="3" fill="currentColor"/></svg></span><span class="brand-word">Chess<span>Lab</span></span><small class="version-tag">v3.3</small></button>
   <nav aria-label="Main navigation">${items.map(([label,action,view])=>`<button class="ghost nav-item ${active===view?"nav-current":""}" onclick="${action}" ${active===view?'aria-current="page"':""}>${label}</button>`).join("")}</nav></header>`;
 }
 
@@ -389,13 +390,14 @@ async function goBenchmarks() {
   }
 }
 window.goBenchmarks = goBenchmarks;
-window.newBenchmark = () => { stopBenchmarkPolling(); state.benchmarkRun = null; goBenchmarks(); };
+window.newBenchmark = () => { stopBenchmarkPolling(); state.benchmarkRun = null; state.benchmarkReplay=null; state.benchmarkReplayRequest++; goBenchmarks(); };
 async function openBenchmark(id) {
   stopBenchmarkPolling();
   const request = state.benchmarkRequest;
   try {
     const run = await api("/api/benchmarks/" + encodeURIComponent(id));
     if (state.view !== "benchmarks" || request !== state.benchmarkRequest) return;
+    if(state.benchmarkRun?.id!==run.id){state.benchmarkReplay=null;state.benchmarkReplayRequest++;}
     state.benchmarkRun = run;
     state.benchmarkError = "";
     renderBenchmarks();
@@ -586,6 +588,62 @@ function spectatorHTML(r) {
       <div class="last-move-label"><span>Last move</span><strong>${escapeHTML(p.last_san||"Starting position")}</strong><small>${p.last_move?escapeHTML(p.last_move.slice(0,2))+" to "+escapeHTML(p.last_move.slice(2,4)):""}</small></div>
       <div class="spectator-progress"><strong>${r.games.length} / ${r.requested_games} recorded</strong><progress max="${r.requested_games}" value="${r.games.length}"></progress>${live?`<button class="ghost" onclick="cancelBenchmark()" ${r.cancel_requested?"disabled":""}>${r.cancel_requested?"Cancellation requested":"Cancel after current search"}</button>`:""}</div><p class="quiet">Tracks the authoritative game position without affecting engine search. Fast games may advance several moves between updates.</p></div></div></section>`;
 }
+function pairedEvidenceHTML(r) {
+  const e=r.paired_evidence;
+  if(!e)return "";
+  const pct=n=>n==null?"Not scored":(100*n).toFixed(1)+"%";
+  return `<section class="benchmark-result pair-evidence"><div class="eyebrow">CONTROLLED COMPARISON</div><h2>Color balance and pair coverage</h2><div class="pair-grid">${["white","black"].map(c=>{const s=e.by_color[c];return `<article><span>A as ${c}</span><strong>${pct(s.score)}</strong><small>${s.scored} / ${s.recorded} scored</small></article>`;}).join("")}<article><span>Fully scored pairs</span><strong>${e.complete_pairs} / ${r.requested_games/2}</strong><small>${e.incomplete_pairs} attempted pairs incomplete or excluded</small></article><article><span>A score · complete pairs only</span><strong>${pct(e.pair_score_a)}</strong><small>Both colors must finish in each pair</small></article></div><p class="quiet">Descriptive evidence, not statistical significance or Elo. Incomplete pairs are excluded from the paired score but valid individual games still count in the overall score above.</p></section>`;
+}
+function benchmarkReplayHTML(r) {
+  if(benchmarkInProgress(r)||!r.games.length) return "";
+  const game=state.benchmarkReplay?.game;
+  return `<section class="benchmark-result benchmark-replay"><div class="section-heading"><div><div class="eyebrow">RECORDED EVIDENCE</div><h2>Replay a benchmark game</h2><p class="quiet">Inspect every recorded move, including games excluded from scoring.</p></div></div>
+    <div class="field"><label for="benchmarkReplayGame">Recorded game</label><select id="benchmarkReplayGame" onchange="loadBenchmarkReplay(Number(this.value))"><option value="0">Choose a game</option>${r.games.map(g=>`<option value="${g.game}" ${g.game===game?"selected":""}>Game ${g.game} · A as ${escapeHTML(g.a_color)} · ${escapeHTML(g.reason)}</option>`).join("")}</select></div>
+    <p id="benchmarkReplayStatus" class="quiet" role="status"></p><div id="benchmarkReplayContent"></div></section>`;
+}
+window.loadBenchmarkReplay = async (game) => {
+  const r=state.benchmarkRun;
+  if(!r||benchmarkInProgress(r))return;
+  const epoch=++state.benchmarkReplayRequest;
+  state.benchmarkReplay=null;
+  const content=document.getElementById("benchmarkReplayContent"), status=document.getElementById("benchmarkReplayStatus");
+  if(!content||!status)return;
+  content.innerHTML="";
+  if(!game){status.textContent="";return;}
+  status.textContent="Loading recorded moves…";
+  try {
+    const result=await api("/api/benchmarks/"+encodeURIComponent(r.id)+"/games/"+game+"/replay");
+    if(state.view!=="benchmarks"||state.benchmarkRun?.id!==r.id||epoch!==state.benchmarkReplayRequest)return;
+    state.benchmarkReplay={...result,index:0,flip:false,runId:r.id};
+    status.textContent="";
+    paintBenchmarkReplay(true);
+  } catch(e) {
+    if(epoch===state.benchmarkReplayRequest&&state.view==="benchmarks")status.textContent=e.message;
+  }
+};
+function paintBenchmarkReplay(build=false) {
+  const replay=state.benchmarkReplay, r=state.benchmarkRun, container=document.getElementById("benchmarkReplayContent");
+  if(!replay||!r||replay.runId!==r.id||!container)return;
+  const frame=replay.frames[replay.index], last=replay.frames.length-1;
+  if(build||!container.querySelector(".benchmark-replay-board")){
+    container.innerHTML=`<div class="spectator-grid"><div class="spectator-boardcol"><div class="benchmark-replay-board"></div><div class="replay-nav"><button class="ghost" id="brFirst" onclick="seekBenchmarkReplay(0)" aria-label="First position">First</button><button class="ghost" id="brPrev" onclick="stepBenchmarkReplay(-1)" aria-label="Previous move">Prev</button><button class="ghost" id="brNext" onclick="stepBenchmarkReplay(1)" aria-label="Next move">Next</button><button class="ghost" id="brLast" onclick="seekBenchmarkReplay(${last})" aria-label="Last position">Last</button><button class="ghost" onclick="flipBenchmarkReplay()">Flip</button></div><label for="brSlider" class="quiet">Position in recorded game</label><input type="range" id="brSlider" min="0" max="${last}" value="0" oninput="seekBenchmarkReplay(Number(this.value))"></div>
+      <div class="spectator-details"><div class="eyebrow">GAME ${replay.game} / A AS ${escapeHTML(replay.a_color.toUpperCase())}</div><strong id="brPosition" class="spectator-ply" aria-live="polite"></strong><p id="brMove"></p><p class="quiet">${escapeHTML(replay.reason)} · ${last} recorded plies</p><div class="benchmark-replay-moves" aria-label="Recorded moves">${replay.frames.map((f,i)=>`<button class="ghost" data-replay-ply="${i}" onclick="seekBenchmarkReplay(${i})">${i?i+". "+escapeHTML(f.last_san):"Start"}</button>`).join("")}</div></div></div>`;
+  }
+  const slot=container.querySelector(".benchmark-replay-board");
+  const previous=replay.paint, current={id:r.id+":replay:"+replay.game,fen:frame.fen,ply:frame.ply,lastMove:frame.last_move,flip:replay.flip};
+  slot.innerHTML=renderBoard({fen:frame.fen,lastMove:frame.last_move,check:frame.check,turn:frame.turn,orientation:replay.flip?"black":"white"},false);
+  if(previous&&previous.flip===current.flip)animateMove(slot.querySelector(".board"),previous,current);
+  replay.paint=current;
+  container.querySelector("#brPosition").textContent="Ply "+replay.index+" / "+last;
+  container.querySelector("#brMove").textContent=frame.last_san?frame.last_san+" · "+frame.turn+" to move":"Starting position";
+  container.querySelector("#brSlider").value=replay.index;
+  for(const id of ["brFirst","brPrev"])container.querySelector("#"+id).disabled=replay.index===0;
+  for(const id of ["brLast","brNext"])container.querySelector("#"+id).disabled=replay.index===last;
+  container.querySelectorAll("[data-replay-ply]").forEach(btn=>{const on=Number(btn.dataset.replayPly)===replay.index;btn.classList.toggle("selected",on);btn.setAttribute("aria-pressed",String(on));});
+}
+window.seekBenchmarkReplay = (i) => {const r=state.benchmarkReplay;if(!r)return;r.index=Math.max(0,Math.min(r.frames.length-1,i));paintBenchmarkReplay();};
+window.stepBenchmarkReplay = delta => {if(state.benchmarkReplay)window.seekBenchmarkReplay(state.benchmarkReplay.index+delta);};
+window.flipBenchmarkReplay = () => {if(state.benchmarkReplay){state.benchmarkReplay.flip=!state.benchmarkReplay.flip;paintBenchmarkReplay();}};
 function renderBenchmarkResult(){
   const r=state.benchmarkRun,s=r.summary,active=benchmarkInProgress(r),attempts=r.games.length;
   const percent=n=>n==null?"—":(n*100).toFixed(1)+"%";
@@ -626,6 +684,8 @@ function renderBenchmarkResult(){
       <p class="quiet">${escapeHTML(r.protocol)}</p>
       <div class="hero-actions"><a class="ghost benchmark-link" href="/api/benchmarks/${encodeURIComponent(r.id)}/pgn" download>Download PGN</a><a class="ghost benchmark-link" href="/api/benchmarks/${encodeURIComponent(r.id)}" download="chesslab-run-${escapeHTML(r.id)}.json">Download run manifest (JSON)</a></div>
     </section>
+    ${pairedEvidenceHTML(r)}
+    ${benchmarkReplayHTML(r)}
     <section class="benchmark-result"><details><summary>Run configuration and artifact fingerprints</summary><div class="comparison-grid manifest-grid">${fingerprint(r.engine_a)}${fingerprint(r.engine_b)}</div><p class="quiet">SHA-256 identifies the selected checkpoint or primary engine binary at run start. Additional UCI resources, opening suites, seeds, and hardware metadata will be added in a later reproducibility release.</p></details></section>
     <section class="benchmark-result"><h2>Game results</h2><div class="table-scroll"><table class="benchmark-table"><thead><tr><th>Game</th><th>A color</th><th>Outcome</th><th>Plies</th><th>Reason</th></tr></thead><tbody>${r.games.map(g=>`<tr><td>${g.game}</td><td>${escapeHTML(g.a_color)}</td><td>${escapeHTML(labels[g.outcome]||g.outcome)}</td><td>${g.plies}</td><td>${escapeHTML(g.reason)}</td></tr>`).join("")||'<tr><td colspan="5">Waiting for the first game</td></tr>'}</tbody></table></div></section>
     <p class="err" role="status">${escapeHTML(state.benchmarkError)}</p></main>`;
@@ -633,6 +693,7 @@ function renderBenchmarkResult(){
   if (sameBoard && board) board.replaceWith(oldBoard);
   else if (board) animateMove(board,previous,current);
   state.spectatorPaint = current;
+  if(state.benchmarkReplay?.runId===r.id)paintBenchmarkReplay(true);
   if (expanded) app.querySelector(".benchmark-result details").open = true;
 }
 

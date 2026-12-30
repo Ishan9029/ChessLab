@@ -88,3 +88,6 @@ The imported notebook editor reads a user-selected local .ipynb (up to 25 MiB, u
 
 ### Version Lab release notes (v3.2)
 Each version has a separate Notes button; GET /api/release-notes/{version} returns structured release sections from the current journal/changelog and read-only Git metadata/diff with the adjacent preceding tag. The dialog is independent of the running iframe. No start/stop/replace occurs just to read notes.
+
+### Benchmark evidence (v3.3)
+GET /api/benchmarks/{run_id}/games/{game_number}/replay parses the stored game PGN into legal FEN/SAN/UCI snapshots, checks the recorded ply count and final FEN where available, and returns only recorded positions. It does not launch an engine or change run data. Benchmark detail responses derive per-color score and complete-pair coverage from actual outcomes. The replay panel is separate from the live spectator and appears for recorded games when the run is no longer active. Existing JSON manifests and PGN exports remain compatible.

@@ -17,6 +17,7 @@ Versions identify **usable, locally verified milestones**. Minor releases (1.1 â
 | 3.0 | v3.0 (940cfe5) | Training design stage: visual learning pipeline, portable notebook export and local notebook editor |
 | 3.1 | v3.1 (091ebd1) | Unified research workstation design, actual bento dashboard and graph traces |
 | 3.2 | v3.2 | Version Lab release notes with previous-version comparison |
+| 3.3 | v3.3 | Benchmark evidence: move-by-move recorded-game replay, color-specific and complete-pair scores |
 
 For implementation rationale, test evidence and limitations see [Development journal](docs/DEVELOPMENT_JOURNAL.md). For components, data flow and how to contribute safely see [Architecture and contributor guide](docs/ARCHITECTURE.md).
 

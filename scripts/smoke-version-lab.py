@@ -76,13 +76,13 @@ def run():
                 selected=get(URL+"/api/versions")["active"]
                 assert selected is not None, "Select an idle release before running notes-only smoke"
                 js("document.querySelector('[data-notes='+JSON.stringify("+json.dumps(latest)+")+']').click()")
-                wait(lambda:js("document.getElementById('notes-dialog').open && document.getElementById('notes-content').textContent.includes('Verification')"),timeout=25)
+                wait(lambda:js("document.getElementById('notes-dialog').open && document.getElementById('notes-content').textContent.includes('Problem')"),timeout=25)
                 assert js("document.getElementById('preview').src")==before
                 assert get(URL+"/api/versions")["active"]==selected
                 shot("version-lab-notes.png")
                 js("Array.from(document.querySelectorAll('.notes-action')).find(x=>x.textContent==='Read previous notes').click()")
                 previous=listing["versions"][1]["version"][1:]
-                wait(lambda:js("document.getElementById('notes-title').textContent.includes("+json.dumps(previous)+")"))
+                wait(lambda:js("document.getElementById('notes-title').textContent.includes("+json.dumps(previous)+") && document.getElementById('notes-content').textContent.includes('Problem') && !document.getElementById('notes-content').textContent.includes('Reading local release history')"))
                 assert js("document.getElementById('preview').src")==before
                 call("Emulation.setDeviceMetricsOverride",{"width":390,"height":844,"deviceScaleFactor":1,"mobile":True})
                 assert js("document.getElementById('notes-dialog').getBoundingClientRect().right<=innerWidth")
