@@ -306,6 +306,60 @@ def run():
 
                 # Model Studio: visual template, inspector edits, server validation and immutable revisions.
                 call("Emulation.setDeviceMetricsOverride", {"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
+
+                # Free-form editor is now the default Studio, with exact SONOX retained separately.
+                js("document.querySelector('button[onclick=\"goGraph()\"]').click()")
+                wait_for(lambda: js("!!document.querySelector('#graph-valid') && document.querySelector('#graph-valid').textContent!=='Checking…'"))
+                assert js("document.querySelectorAll('[data-graph-node]').length")==0
+                def add(kind,count):
+                    js("document.getElementById('graph-add-kind').value="+json.dumps(kind)+"; document.querySelector('.graph-palette>.primary').click()")
+                    wait_for(lambda:js(f"document.querySelectorAll('[data-graph-node]').length==={count} && document.querySelector('#graph-valid').textContent!=='Checking…'"))
+                    return js("document.querySelector('.graph-selected').dataset.graphNode")
+                x=add("input",1);conv=add("conv2d",2)
+                select="param-"+conv+"-channels"
+                js("document.getElementById("+json.dumps(select)+").value='32'; document.getElementById("+json.dumps(select)+").dispatchEvent(new Event('change'))")
+                wait_for(lambda:js("document.querySelector('.graph-selected code').textContent==='32 × 8 × 8'"))
+                pool1=add("global_avg",3);dense=add("dense",4);out=add("output",5)
+                wait_for(lambda:js("document.getElementById('graph-valid').textContent==='Valid graph'"))
+                def select_node(id):
+                    js("document.querySelector('[data-graph-node='+JSON.stringify("+json.dumps(id)+")+'] .graph-card-main').click()")
+                select_node(conv);pool2=add("global_avg",6)
+                select_node(pool1);merge=add("concat",7)
+                # Wire a second branch using actual visible OUT and IN buttons.
+                def port(id,direction):
+                    js("document.querySelector('[aria-label='+JSON.stringify("+json.dumps(direction+" "+id)+")+']').click()")
+                    wait_for(lambda:js("document.getElementById('graph-valid').textContent!=='Checking…'"))
+                port(pool2,"Connect from");port(merge,"Connect to")
+                wait_for(lambda:js("document.querySelector('.graph-selected code').textContent==='64'"))
+                port(merge,"Connect from");port(dense,"Connect to")
+                wait_for(lambda:js("document.getElementById('graph-valid').textContent==='Valid graph'"))
+                assert js("document.querySelectorAll('#graph-edges path').length")>=7
+                js("document.getElementById('graph-name').value='Custom branched graph'; document.getElementById('graph-name').dispatchEvent(new Event('input'))")
+                js("document.getElementById('graph-save-top').click()")
+                wait_for(lambda:js("document.querySelector('.graph-saved')?.textContent.includes('revision 1')"))
+                graph_records=json.loads(get(url+"/api/graph/designs"))["designs"]
+                assert len(graph_records)==1 and graph_records[0]["analysis"]["valid"] and len(graph_records[0]["graph"]["nodes"])==7
+                assert graph_records[0]["analysis"]["nodes"][merge]["shape"]==[64]
+                assert graph_records[0]["analysis"]["total_parameters"]==32*19*9+256*(64+1)
+                js("window.scrollTo(0,0)");shot("preview-graph-custom.png")
+                js("document.querySelector('.graph-workspace').scrollIntoView({block:'start'})");shot("preview-graph-canvas.png")
+                # Template graph and source references: change the architecture, not execution.
+                js("document.getElementById('graph-template').value='transformer';document.getElementById('graph-template').dispatchEvent(new Event('change'))")
+                wait_for(lambda:js("document.getElementById('graph-valid').textContent==='Valid graph' && document.querySelector('.graph-templates strong').textContent.includes('Chessformer')"))
+                assert js("Array.from(document.querySelectorAll('.graph-card strong')).some(n=>n.textContent==='Transformer encoder')")
+                js("document.getElementById('graph-save-top').click()")
+                wait_for(lambda:js("document.querySelector('.graph-saved')?.textContent.includes('revision 1') && document.querySelectorAll('.graph-versions .studio-saved-card').length===2"))
+                js("document.getElementById('graph-template').value='nnue';document.getElementById('graph-template').dispatchEvent(new Event('change'))")
+                wait_for(lambda:js("document.getElementById('graph-valid').textContent==='Valid graph' && document.querySelector('.graph-templates strong').textContent.includes('NNUE')"))
+                js("document.getElementById('graph-save-top').click()")
+                wait_for(lambda:js("document.querySelectorAll('.graph-versions .studio-saved-card').length===3"))
+                for w,h,mobile in ((1366,768,False),(768,1024,True),(390,844,True),(320,640,True)):
+                    call("Emulation.setDeviceMetricsOverride", {"width":w,"height":h,"deviceScaleFactor":1,"mobile":mobile})
+                    assert js("document.documentElement.scrollWidth<=innerWidth"),f"Graph Studio overflow at {w}"
+                    if w==390:
+                        js("window.scrollTo(0,0)");shot("preview-graph-mobile.png")
+                print("Freeform Studio: custom DAG from blank, port connections, tensor/parameter validation, source-based templates, revision persistence, responsive layout.")
+                call("Emulation.setDeviceMetricsOverride", {"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
                 js("document.querySelector('button[onclick=\"goStudio()\"]').click()")
                 wait_for(lambda: js("document.querySelector('.studio-valid')?.textContent==='Compatible'"))
                 assert js("document.querySelectorAll('[data-studio-node]').length")==6
