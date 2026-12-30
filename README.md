@@ -2,15 +2,15 @@
 
 **Chess AI research and development platform**
 
-[![Version 3.9](https://img.shields.io/badge/release-v3.9-396e53)](https://github.com/Ishan9029/ChessLab/tree/v3.9)
+[![Version 4.0](https://img.shields.io/badge/release-v4.0-396e53)](https://github.com/Ishan9029/ChessLab/tree/v4.0)
 
 ChessLab brings chess play, engine comparison and research tools into one browser-based workspace. Its architecture evolved from an engine arena into a model-design and evaluation platform.
 
-## Version 3.9
+## Version 4.0
 
-Quality release: unified version label, understandable model and Studio names, mobile navigation and game history polish; comprehensive QA gate.
+Dataset preparation stage: inspect local PGN samples, filter, exclude duplicates, reproducible split and export.
 
-The original release is preserved in the immutable [v3.9 tag](https://github.com/Ishan9029/ChessLab/tree/v3.9). This publication commit carries that local application source with improved setup documentation and source-control exclusions. These historical releases were tested locally when developed; the free hosted service intentionally remains on the previously verified release until 5.0 is ready.
+The original release is preserved in the immutable [v4.0 tag](https://github.com/Ishan9029/ChessLab/tree/v4.0). This publication commit carries that local application source with improved setup documentation and source-control exclusions. These historical releases were tested locally when developed; the free hosted service intentionally remains on the previously verified release until 5.0 is ready.
 
 ## Run locally
 
@@ -67,5 +67,6 @@ node --test tests/test_frontend.cjs
 | [3.7](https://github.com/Ishan9029/ChessLab/tree/v3.7) | Reversible architecture editing with undo/redo and immutable revision handling |
 | [3.8](https://github.com/Ishan9029/ChessLab/tree/v3.8) | Follow-up benchmark configurations, experiment lineage and primary artifact comparison |
 | [3.9](https://github.com/Ishan9029/ChessLab/tree/v3.9) | Quality release: unified version label, understandable model and Studio names, mobile navigation and game history polish; comprehensive QA gate |
+| [4.0](https://github.com/Ishan9029/ChessLab/tree/v4.0) | Dataset preparation stage: inspect local PGN samples, filter, exclude duplicates, reproducible split and export |
 
 **Project: Ishan Ahmad.** Third-party assets and engines retain their respective licenses. No additional license is granted by this README.

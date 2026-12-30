@@ -769,6 +769,45 @@ def run():
                         if w==390 and tab==0:
                             js("window.scrollTo(0,0)");shot("preview-training-mobile.png")
                 print("Training workflow smoke: edit/reorder stages, actual portable IPYNB download, managed round-trip, arbitrary notebook cells reordered/edited/exported without execution, responsive screens.")
+                # Dataset workspace uses a local file picker, real parser, and real downloaded PGNs.
+                call("Emulation.setDeviceMetricsOverride", {"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
+                js("goDatasets()")
+                qa_view("dataset-empty",".dataset-shell","Data")
+                pgn_fixture=Path(temp)/"dataset-fixture.pgn"
+                games=[("e4 e5","1-0"),("d4 d5","0-1"),("c4 c5","1/2-1/2"),
+                       ("Nf3 Nf6","1-0"),("b3 b6","0-1"),("g3 g6","1/2-1/2")]
+                original="".join(f'[Event "Test"]\n[WhiteElo "1800"]\n[BlackElo "1900"]\n[Result "{r}"]\n\n1. {m} {r}\n\n' for m,r in games+[games[0]])
+                pgn_fixture.write_text(original,encoding="utf-8")
+                import_file(pgn_fixture)
+                wait_for(lambda:js("!document.querySelector('#dataset-inspect').disabled"))
+                js("document.querySelector('#dataset-inspect').click()")
+                wait_for(lambda:js("document.querySelector('#dataset-result-title')?.textContent==='6 usable games'"))
+                assert js("Array.from(document.querySelectorAll('.dataset-exclusions>div')).some(x=>x.textContent.includes('Duplicate move sequence')&&x.querySelector('b').textContent==='1')")
+                assert js("Array.from(document.querySelectorAll('.dataset-detail-grid dd')).reduce((n,x)=>n+parseInt(x.textContent),0)") == 6
+                assert js("document.querySelector('.dataset-results').textContent.includes('Duplicate move sequence')")
+                qa_view("dataset-result",".dataset-results","Data")
+                ds_downloads=Path(temp)/"dataset-downloads";ds_downloads.mkdir()
+                call("Browser.setDownloadBehavior",{"behavior":"allow","downloadPath":str(ds_downloads)})
+                for kind,name in (("clean","chesslab-cleaned.pgn"),("train","chesslab-train.pgn"),
+                                  ("validation","chesslab-validation.pgn"),("manifest","chesslab-dataset-manifest.json")):
+                    js(f"datasetExport('{kind}')")
+                    wait_for(lambda:(ds_downloads/name).is_file(),timeout=20)
+                import hashlib
+                manifest=json.loads((ds_downloads/"chesslab-dataset-manifest.json").read_text(encoding="utf-8"))
+                assert manifest["eligible"]==6 and "exports" not in manifest
+                assert hashlib.sha256((ds_downloads/"chesslab-cleaned.pgn").read_bytes()).hexdigest()==manifest["clean_sha256"]
+                assert pgn_fixture.read_text(encoding="utf-8")==original
+                js("datasetField('min_rating',2500)")
+                assert js("!document.querySelector('#dataset-clean')")
+                js("document.querySelector('#dataset-inspect').click()")
+                wait_for(lambda:js("document.querySelector('#dataset-result-title')?.textContent==='0 usable games'"))
+                assert js("Array.from(document.querySelectorAll('.dataset-exclusions>div')).some(x=>x.textContent.includes('Outside the selected rating range')&&x.querySelector('b').textContent==='7')")
+                qa_view("dataset-no-results",".dataset-results","Data")
+                malformed=Path(temp)/"malformed.pgn";malformed.write_bytes(b"\xff")
+                import_file(malformed);js("document.querySelector('#dataset-inspect').click()")
+                wait_for(lambda:js("document.querySelector('.dataset-controls [role=alert]')?.textContent.includes('UTF-8')"))
+                qa_view("dataset-error",".dataset-controls","Data")
+                print("Dataset workspace smoke: local PGN import, real exclusions, four downloads, source unchanged, filter invalidation, empty/error states and responsive design.")
                 # The new dashboard reads only actual isolated experiment records.
                 call("Emulation.setDeviceMetricsOverride", {"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
                 js("goHome()")

@@ -23,6 +23,7 @@ if str(ROOT) not in sys.path:
 from core.config import TIME_CONTROLS, find_stockfish, list_models  # noqa: E402
 from core.engine.base import EngineUnavailable  # noqa: E402
 from server import db  # noqa: E402
+from server.datasets import DatasetRequest, inspect_dataset  # noqa: E402
 from server.benchmarks import BenchmarkBusy, BenchmarkManager, BenchmarkRequest, replay_frames, paired_evidence, opening_catalog  # noqa: E402
 from server.diagnostics import DiagnosticManager, DiagnosticRequest, positions, SUITE_ID, suite_catalog  # noqa: E402
 from server.training_studio import Workflow, STAGES as TRAINING_STAGES, PRESETS as TRAINING_PRESETS, validate_workflow, export_notebook  # noqa: E402
@@ -81,6 +82,13 @@ app.add_middleware(
 
 
 
+
+@app.post("/api/datasets/inspect")
+def dataset_inspect(request: DatasetRequest):
+    try:
+        return inspect_dataset(request)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 @app.get("/api/training/catalog")
 def training_catalog():

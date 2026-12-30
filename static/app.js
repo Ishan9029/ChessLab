@@ -1,4 +1,4 @@
-const APP_VERSION = "3.9";
+const APP_VERSION = "4.0";
 
 const PIECES = {
   P: "/static/pieces/wp.png",
@@ -18,6 +18,7 @@ const PIECES = {
 const app = document.getElementById("app");
 const state = {
   view: "home",
+  datasetFile:null,datasetResult:null,datasetBusy:false,datasetError:"",datasetEpoch:0,datasetSettings:{min_rating:0,max_rating:4000,min_plies:1,max_plies:1000,validation_percent:20,seed:42,outcomes:["1-0","0-1","1/2-1/2"]},
   dashboard:null,dashboardEpoch:0,
   engines: [],
   timeControls: [],
@@ -146,6 +147,7 @@ function render() {
   else if (state.view === "studio") renderStudio();
   else if (state.view === "graph") renderGraph();
   else if (state.view === "training") renderTraining();
+  else if (state.view === "datasets") renderDatasets();
   else if (state.view === "game") renderGame();
   else if (state.view === "history") renderHistory();
   else if (state.view === "replay") renderReplay();
@@ -164,7 +166,7 @@ function nav() {
   const items=[
     ["Overview","goHome()","home"],["Models","goCatalog()","catalog"],["Compare","openSetup('arena')","setup"],
     ["Benchmarks","goBenchmarks()","benchmarks"],["Diagnostics","goDiagnostics()","diagnostics"],
-    ["Studio","goGraph()","graph"],["Training","goTraining()","training"],["History","goHistory()","history"]
+    ["Studio","goGraph()","graph"],["Data","goDatasets()","datasets"],["Training","goTraining()","training"],["History","goHistory()","history"]
   ];
   const active=state.view==="studio"?"graph":state.view==="replay"?"history":state.view==="setup"&&state.setupMode!=="arena"?"":state.view==="game"&&state.game?.mode==="arena"?"setup":state.view;
   return `<header class="topbar research-nav"><button class="brand research-brand" onclick="goHome()" aria-label="ChessLab home"><span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="5" width="22" height="22" rx="5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9 16h14M16 9v14M9 9l14 14" stroke="currentColor" stroke-width="1.3" opacity=".8"/><circle cx="9" cy="9" r="2.4" fill="currentColor"/><circle cx="23" cy="23" r="2.4" fill="currentColor"/><circle cx="16" cy="16" r="3" fill="currentColor"/></svg></span><span class="brand-word">Chess<span>Lab</span></span><small class="version-tag">v${APP_VERSION}</small></button>
@@ -364,6 +366,7 @@ function renderHome() {
           ${dashTool("goBenchmarks()","chart","Benchmark lab","Color-balanced trial runs with live viewing.")}
           ${dashTool("goDiagnostics()","target","Position diagnostics","Pinpoint missed tactics with replayable evidence.")}
           ${dashTool("goGraph()","graph","Model Studio","Build novel architectures with a graphical canvas.")}
+          ${dashTool("goDatasets()","layers","Dataset workspace","Inspect PGN games, remove duplicates and prepare training data.")}
           ${dashTool("goTraining()","train","Training workflow","Compose learning stages; export executable notebooks.")}
           ${dashTool("goHistory()","history","Result history","Review completed games and archived PGN.")}
         </div>
@@ -2105,3 +2108,93 @@ function renderTraining(){
 loadMeta().then(render).catch((e) => {
   app.innerHTML = `<div class="setup"><h1>Cannot reach API</h1><p>${e.message}</p></div>`;
 });
+
+function goDatasets(){
+  if(state.ws){alert("Leave the current game before opening the dataset workspace.");return;}
+  stopBenchmarkPolling();stopDiagPolling();
+  state.view="datasets";renderDatasets();
+}
+window.goDatasets=goDatasets;
+const DATASET_MAX_BYTES=512*1024;
+const datasetReasons={
+  partial_sample_tail:"Incomplete game at the sample boundary",parse_error:"Could not parse legal moves",too_long:"Exceeds the 1,000 half-move limit",
+  unfinished_or_missing_result:"Missing or unfinished game result",conflicting_result:"Conflicting recorded result",nonstandard_start:"Non-standard starting position or variant",
+  no_legal_moves:"No usable moves",duplicate_result_conflict:"Identical moves with contradictory results",outcome_filter:"Outcome not selected",
+  length_filter:"Outside the selected length",missing_rating:"One or both player ratings missing",rating_filter:"Outside the selected rating range",duplicate_game:"Duplicate move sequence"
+};
+const datasetOutcome={"1-0":"White wins","0-1":"Black wins","1/2-1/2":"Draws"};
+function datasetBytes(n){return n<1024?n+" B":n<1024*1024?(n/1024).toFixed(1)+" KiB":(n/(1024*1024)).toFixed(1)+" MiB";}
+function datasetField(key,value){
+  state.datasetSettings[key]=Number(value);state.datasetResult=null;state.datasetError="";
+  document.querySelector(".dataset-controls [role=alert]")?.remove();const output=document.getElementById("dataset-output");if(output)output.innerHTML=datasetEmpty();
+}
+window.datasetField=datasetField;
+window.datasetOutcomeChange=(key,checked)=>{
+  const out=state.datasetSettings.outcomes;
+  state.datasetSettings.outcomes=checked?[...new Set([...out,key])]:out.filter(x=>x!==key);
+  state.datasetResult=null;state.datasetError="";
+  document.querySelector(".dataset-controls [role=alert]")?.remove();const output=document.getElementById("dataset-output");if(output)output.innerHTML=datasetEmpty();
+};
+window.datasetFileChange=file=>{
+  ++state.datasetEpoch;state.datasetFile=file||null;state.datasetResult=null;state.datasetError="";state.datasetBusy=false;renderDatasets();
+};
+window.datasetInspect=async()=>{
+  const file=state.datasetFile;if(!file||state.datasetBusy)return;
+  const epoch=++state.datasetEpoch,settings=JSON.parse(JSON.stringify(state.datasetSettings));
+  state.datasetBusy=true;state.datasetResult=null;state.datasetError="";renderDatasets();
+  try{
+    if(!file.name.toLowerCase().endsWith(".pgn"))throw new Error("Choose an uncompressed .pgn file.");
+    if(!file.size)throw new Error("This file is empty. Choose a PGN containing recorded games.");
+    const bytes=new Uint8Array(await file.slice(0,DATASET_MAX_BYTES).arrayBuffer());
+    let binary="";for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+    const result=await api("/api/datasets/inspect",{method:"POST",body:JSON.stringify({...settings,filename:file.name,source_bytes:file.size,sample:btoa(binary)})});
+    if(epoch!==state.datasetEpoch)return;
+    state.datasetResult=result;
+  }catch(e){if(epoch===state.datasetEpoch)state.datasetError=e.message;}
+  finally{if(epoch===state.datasetEpoch){state.datasetBusy=false;if(state.view==="datasets"){renderDatasets();const title=document.getElementById("dataset-result-title");if(title){title.focus({preventScroll:true});title.scrollIntoView({block:"nearest"});}}}}
+};
+function datasetExport(kind){
+  const d=state.datasetResult;if(!d||!d.eligible)return;
+  const names={clean:"chesslab-cleaned.pgn",train:"chesslab-train.pgn",validation:"chesslab-validation.pgn",manifest:"chesslab-dataset-manifest.json"};
+  if(!(kind in names))return;
+  const data=kind==="manifest"?JSON.stringify(Object.fromEntries(Object.entries(d).filter(([k])=>k!=="exports")),null,2):d.exports[kind];
+  if(!data)return;
+  const blob=new Blob([data],{type:kind==="manifest"?"application/json":"application/x-chess-pgn"});
+  const url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download=names[kind];
+  document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+window.datasetExport=datasetExport;
+function datasetEmpty(){
+  if(state.datasetBusy)return '<div class="dataset-empty"><div class="status-dot"></div><h2>Inspecting recorded games…</h2><p>Checking the local sample, not running a model.</p></div>';
+  return '<div class="dataset-empty"><div class="dataset-emblem" aria-hidden="true">PGN</div><h2>Start with your game data.</h2><p>Select a file, set your filters and inspect the sample. You will see real game counts, exclusions and the training / validation split before exporting.</p></div>';
+}
+function datasetResults(){
+  const d=state.datasetResult;if(!d)return datasetEmpty();
+  const train=d.split.train,valid=d.split.validation,eligible=d.eligible,positions=train.positions+valid.positions;
+  const trainWidth=eligible?100*train.games/eligible:0;
+  const limited=d.source.prefix_only||d.source.game_limit_reached;
+  const warning=!eligible?"No eligible games. Adjust filters or choose another file.":!train.games?"No training games in this split. Change the seed or use more data.":d.settings.validation_percent&&!valid.games?"No validation games in this split. Change the seed or use more data.":"";
+  return `<section class="dataset-panel dataset-results"><div class="section-heading"><div><div class="eyebrow">INSPECTION COMPLETE</div><h2 id="dataset-result-title" tabindex="-1">${eligible} usable game${eligible===1?"":"s"}</h2><p class="quiet">${escapeHTML(d.source.filename)} · ${datasetBytes(d.source.sample_bytes)} inspected</p></div><span class="status-pill ${limited?"muted":"good"}">${limited?"Sample only":"File inspected"}</span></div>
+  ${limited?'<p class="dataset-notice">Only a bounded beginning of the file was inspected (up to 512 KiB / 250 games). These counts describe the sample, not the full dataset. Export contains only these selected games.</p>':""}
+  <div class="dataset-metrics"><article><small>Games inspected</small><strong>${d.inspected}</strong></article><article><small>Games retained</small><strong>${eligible}</strong></article><article><small>Games excluded</small><strong>${d.excluded}</strong></article><article><small>Move positions</small><strong>${positions.toLocaleString()}</strong></article></div>
+  <div class="dataset-detail-grid"><article><h3>Game outcomes</h3>${Object.entries(datasetOutcome).map(([key,label])=>`<div class="dataset-bar-row"><span>${label}</span><b>${d.outcomes[key]}</b><div class="dataset-track"><i style="width:${eligible?100*d.outcomes[key]/eligible:0}%"></i></div></div>`).join("")}</article>
+  <article><h3>Training and validation</h3><div class="dataset-split-bar" aria-label="Training ${train.games} games; validation ${valid.games} games"><i style="width:${trainWidth}%"></i><i style="width:${eligible?100-trainWidth:0}%"></i></div><dl><div><dt>Training</dt><dd>${train.games} game${train.games===1?"":"s"} · ${train.positions} position${train.positions===1?"":"s"}</dd></div><div><dt>Validation</dt><dd>${valid.games} game${valid.games===1?"":"s"} · ${valid.positions} position${valid.positions===1?"":"s"}</dd></div></dl><p class="quiet">Entire games stay together. Exact duplicate move sequences cannot cross the split. Identical positions from different games can still overlap.</p></article></div>
+  ${warning?`<p role="status" class="dataset-notice">${warning}</p>`:""}
+  <section class="dataset-exclusions"><h3>Why games were excluded</h3>${Object.keys(d.exclusions).length?Object.entries(d.exclusions).map(([key,count])=>`<div><span>${escapeHTML(datasetReasons[key]||key)}</span><b>${count}</b></div>`).join(""):'<p class="quiet">No exclusions in this inspected sample.</p>'}</section>
+  ${eligible?`<section class="dataset-export"><div><div class="eyebrow">READY TO EXPORT</div><h3>Prepare your training files</h3><p class="quiet">Downloads include only the retained legal mainline, result and available player ratings. Names, comments and alternative moves are removed. Your original file stays unchanged.</p></div><div class="dataset-buttons"><button class="primary" id="dataset-clean" onclick="datasetExport('clean')">Download cleaned PGN</button><button class="ghost" onclick="datasetExport('train')" ${train.games?"":"disabled"}>Training PGN</button><button class="ghost" onclick="datasetExport('validation')" ${valid.games?"":"disabled"}>Validation PGN</button><button class="ghost" onclick="datasetExport('manifest')">Inspection report (.json)</button></div><p class="quiet">For the supervised stage in Training, use <code>chesslab-cleaned.pgn</code> in your notebook directory, seed <b>${d.settings.seed}</b>, validation <b>${d.settings.validation_percent}%</b> and a position limit at least ${Math.max(10,positions).toLocaleString()} to reproduce this split. Training stays disabled in ChessLab.</p><button class="ghost" onclick="goTraining()">Open training workflow →</button></section>`:""}
+  <details class="dataset-provenance"><summary>Technical details &amp; fingerprints</summary><p>Parser: ${escapeHTML(d.parser)}. Outcome labels come from the PGN; this does not verify who actually won games ended by resignation or agreement.</p><p>SHA-256 of inspected bytes:</p><code>${escapeHTML(d.source.sample_sha256)}</code><p>SHA-256 of cleaned export:</p><code>${escapeHTML(d.clean_sha256)}</code></details></section>`;
+}
+function renderDatasets(){
+  const f=state.datasetFile,s=state.datasetSettings,disabled=state.datasetBusy?"disabled":"";
+  const field=(key,label,min,max)=>`<label class="graph-field"><span>${label}</span><input type="number" min="${min}" max="${max}" value="${s[key]}" ${disabled} onchange="datasetField('${key}',this.value)"></label>`;
+  app.innerHTML=nav()+`<main class="research-shell dataset-shell"><div class="graph-header"><div><div class="eyebrow">CHESSLAB / DATA PREPARATION</div><h1>Good data. Better models<span>.</span></h1><p>Inspect recorded chess games, clean a sample, and create reproducible training and validation files. Nothing is trained or uploaded to an external service.</p></div><span class="studio-badge">LOCAL FILES<small>Original stays unchanged</small></span></div>
+  <div class="dataset-grid"><section class="dataset-panel dataset-controls"><div class="eyebrow">01 / SOURCE &amp; FILTERS</div><h2>Choose your games</h2><p class="quiet">Use an uncompressed UTF-8 PGN (Portable Game Notation) file. For large collections, only the first 512 KiB and up to 250 games are inspected.</p>
+  <label class="dataset-file"><strong>${f?"Change PGN file":"Choose PGN file"}</strong><span class="dataset-file-action" aria-hidden="true">${f?"Browse for another file":"Browse files"}</span><input id="dataset-file" type="file" accept=".pgn" aria-label="${f?"Change PGN file":"Choose PGN file"}" ${disabled} onchange="datasetFileChange(this.files[0])"><small>${f?escapeHTML(f.name)+" · "+datasetBytes(f.size):"No file selected"}</small></label>
+  <h3>Game filters</h3><p class="quiet">The rating range applies to both players (Elo). Games without ratings are excluded only when the range is narrowed. Count each White or Black move as one.</p>
+  <div class="dataset-fields">${field("min_rating","Minimum rating",0,4000)}${field("max_rating","Maximum rating",0,4000)}${field("min_plies","Minimum game moves",1,1000)}${field("max_plies","Maximum game moves",1,1000)}</div>
+  <fieldset class="dataset-outcomes"><legend>Keep game outcomes</legend>${Object.entries(datasetOutcome).map(([key,label])=>`<label><input type="checkbox" ${s.outcomes.includes(key)?"checked":""} ${disabled} onchange="datasetOutcomeChange('${key}',this.checked)">${label}</label>`).join("")}</fieldset>
+  <h3>Reproducible split</h3><div class="dataset-fields">${field("validation_percent","Validation games (%)",0,50)}${field("seed","Random seed",0,2147483647)}</div><p class="quiet">Validation games are kept aside to measure model performance. The same cleaned games and random seed produce the same assignment.</p>
+  <button id="dataset-inspect" class="primary" ${!f||state.datasetBusy?"disabled":""} onclick="datasetInspect()">${state.datasetBusy?"Inspecting…":"Inspect game sample"}</button>
+  ${state.datasetError?`<p class="dataset-notice" role="alert">${escapeHTML(state.datasetError)}</p>`:""}<p class="graph-foot">Local sample is held in memory only. No model training or changes to the source file.</p></section>
+  <div id="dataset-output" aria-label="Inspection results">${datasetResults()}</div></div></main>`;
+}
