@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.4 — board continuity and live benchmarking
+
+- Preserved board interaction across clock updates and added clear last-move visuals, replay and board flipping.
+- Added the authoritative live spectator board for benchmark games and final snapshots consistent with exported PGN.
+- Carried forward no fixed game cap, shared hosted engine, bounded research jobs and hiding unavailable engines.
+- Previous v1.3-hosted verified eight tactical positions per competitor and independent play.
+- Local QA: 31 Python regressions, two JavaScript checks, full and public browser workflows with real Stockfish, paired benchmark spectator snapshots and diagnostic evidence. Deployment deferred until 5.0 at owner request.
+
 ## v1.3 — tactical diagnostics
 
 - Added eight exact mate-in-one positions across four mirrored motifs, independent presets, per-position outcomes, replay and JSON evidence.

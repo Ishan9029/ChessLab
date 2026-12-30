@@ -82,7 +82,7 @@ app.add_middleware(
 def health():
     return {
         "ok": True,
-        "version": "1.3",
+        "version": "1.4",
         "lan": None if os.getenv("CHESSLAB_PUBLIC_DEMO") == "1" else lan_ipv4(),
         "publicDemo": os.getenv("CHESSLAB_PUBLIC_DEMO") == "1",
         "liveGames": manager.live_count(),

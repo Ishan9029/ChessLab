@@ -2,12 +2,12 @@
 
 **A chess AI research and development project.**
 
-[![Version 1.0](https://img.shields.io/badge/release-v1.3-396e53)](https://github.com/Ishan9029/ChessLab/tree/v1.3)
+[![Version 1.4](https://img.shields.io/badge/release-v1.4-396e53)](https://github.com/Ishan9029/ChessLab/tree/v1.4)
 [![Python](https://img.shields.io/badge/Python-3.11+-3776AB)](https://www.python.org/)
 
 ChessLab began as a browser-based chess arena for playing games, comparing chess engines and exploring the custom SONOX neural-network opponent. The longer-term goal is a unified visual workspace for designing, evaluating and improving chess AI models.
 
-## Version 1.3 — tactical diagnostic suite
+## Version 1.4 — smooth play and live benchmark spectator
 
 | Feature | Description |
 | --- | --- |
@@ -19,10 +19,11 @@ ChessLab began as a browser-based chess arena for playing games, comparing chess
 | Position evaluation | Stockfish-powered evaluation bar when Stockfish is available. |
 | Benchmark lab | Paired, colour-balanced games, background progress, measured scores, latency, explicit excluded outcomes, and PGN/JSON manifests. |
 | Tactical diagnostics | Eight mate-in-one positions across four mirrored motifs; independently measured solved, missed, illegal and error outcomes, board replay and JSON evidence. |
+| Live spectator board | Watch the current benchmark game with legal move snapshots, move highlights, and final position evidence. |
 | Game history | Review game records and copy PGN. |
 | SONOX support | Load a local, compatible policy–value checkpoint and use Monte Carlo Tree Search. |
 
-The source for each historical version is preserved in [Git tags](https://github.com/Ishan9029/ChessLab/tags). The main branch includes release preparation and hosting compatibility changes; the original [v1.0](https://github.com/Ishan9029/ChessLab/tree/v1.0) [v1.1](https://github.com/Ishan9029/ChessLab/tree/v1.1) [v1.2](https://github.com/Ishan9029/ChessLab/tree/v1.2) and [v1.3](https://github.com/Ishan9029/ChessLab/tree/v1.3) snapshots are unchanged.
+The source for each historical version is preserved in [Git tags](https://github.com/Ishan9029/ChessLab/tags). The main branch includes release preparation and hosting compatibility changes; the original [v1.0](https://github.com/Ishan9029/ChessLab/tree/v1.0) [v1.1](https://github.com/Ishan9029/ChessLab/tree/v1.1) [v1.2](https://github.com/Ishan9029/ChessLab/tree/v1.2) [v1.3](https://github.com/Ishan9029/ChessLab/tree/v1.3) and [v1.4](https://github.com/Ishan9029/ChessLab/tree/v1.4) snapshots are unchanged.
 
 ## Quick start — local development
 
@@ -73,6 +74,6 @@ tests/       Automated regression tests
 
 ## Development history
 
-ChessLab uses versioned Git snapshots, documented changes and regression tests before deployment. Version 1.0 establishes the game and engine foundation. Version 1.1 adds an inventory and independently configurable model comparison workspace. Version 1.2 adds paired benchmarks, results, artifact fingerprints and exportable manifests. Version 1.3 adds rule-verified tactical diagnostics and replayable position evidence. Subsequent releases will expand model-design tools.
+ChessLab uses versioned Git snapshots, documented changes and regression tests before deployment. Version 1.0 establishes the game and engine foundation. Version 1.1 adds an inventory and independently configurable model comparison workspace. Version 1.2 adds paired benchmarks, results, artifact fingerprints and exportable manifests. Version 1.3 adds rule-verified tactical diagnostics and replayable position evidence. Version 1.4 improves board continuity, replay and live benchmark spectating. Subsequent releases will expand model-design tools.
 
 **Project:** Ishan Ahmad. Third-party engines and assets remain subject to their respective licenses. No additional software license is granted by this README.
