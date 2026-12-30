@@ -105,3 +105,6 @@ Training new models, public arbitrary-binary execution, publishing private weigh
 ## Training design and visual direction - 25 December 2026
 - Major v3.0 introduces visual configurable supervised/self-play pipeline, external training notebook generation and local notebook import/export. Training execution remains deferred. Supported current adapter is 19-plane / 4672 policy, optional value and code-free graph configuration; arbitrary Python remains as editable notebook cells, not magically inferred.
 - The owner supplied actual design references: see docs/DESIGN_DIRECTION.md for observed bento dashboards, restrained accent and luminous meaningful graph animation. Next design system iteration should use these references.
+
+## Design system release - 25 December 2026
+- Version 3.1 unifies the UI palette, navigation, responsive game board and build/test workspaces. Overview uses actual local APIs for bento cards and research activity; graph traces represent actual selections, with reduced-motion support. See design direction and release journal.
