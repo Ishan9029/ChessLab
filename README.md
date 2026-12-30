@@ -2,15 +2,15 @@
 
 **Chess AI research and development platform**
 
-[![Version 4.3](https://img.shields.io/badge/release-v4.3-396e53)](https://github.com/Ishan9029/ChessLab/tree/v4.3)
+[![Version 4.4](https://img.shields.io/badge/release-v4.4-396e53)](https://github.com/Ishan9029/ChessLab/tree/v4.4)
 
 ChessLab brings chess play, engine comparison and research tools into one browser-based workspace. Its architecture evolved from an engine arena into a model-design and evaluation platform.
 
-## Version 4.3
+## Version 4.4
 
-Direct public PGN and compressed archive links: bounded notebook streaming, ZIP range access and optional no-training source probe.
+Bounded official Lichess archive preview in Data, sample statistics and cleaned export without full download.
 
-The original release is preserved in the immutable [v4.3 tag](https://github.com/Ishan9029/ChessLab/tree/v4.3). This publication commit carries that local application source with improved setup documentation and source-control exclusions. These historical releases were tested locally when developed; the free hosted service intentionally remains on the previously verified release until 5.0 is ready.
+The original release is preserved in the immutable [v4.4 tag](https://github.com/Ishan9029/ChessLab/tree/v4.4). This publication commit carries that local application source with improved setup documentation and source-control exclusions. These historical releases were tested locally when developed; the free hosted service intentionally remains on the previously verified release until 5.0 is ready.
 
 ## Run locally
 
@@ -71,5 +71,6 @@ node --test tests/test_frontend.cjs
 | [4.1](https://github.com/Ishan9029/ChessLab/tree/v4.1) | Link prepared data to supervised workflows; notebook verifies exact dataset and recorded split before training |
 | [4.2](https://github.com/Ishan9029/ChessLab/tree/v4.2) | Public Hugging Face data sources: bounded real API preview, column mapping and streamed notebook input |
 | [4.3](https://github.com/Ishan9029/ChessLab/tree/v4.3) | Direct public PGN and compressed archive links: bounded notebook streaming, ZIP range access and optional no-training source probe |
+| [4.4](https://github.com/Ishan9029/ChessLab/tree/v4.4) | Bounded official Lichess archive preview in Data, sample statistics and cleaned export without full download |
 
 **Project: Ishan Ahmad.** Third-party assets and engines retain their respective licenses. No additional license is granted by this README.

@@ -835,3 +835,4 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 #archive-link{min-height:43px;margin:8px 0}
 #training-archive-review,#training-archive-bound{scroll-margin-top:100px}
 @media(max-width:520px){.dataset-tabs button{flex:1 1 30%;white-space:normal;min-height:42px}.archive-explainer h2{font-size:24px}.archive-flow article{padding:12px;grid-template-columns:40px minmax(0,1fr)}.archive-flow article>span{width:37px;height:37px}}
+#archive-preview{min-height:43px;width:100%;margin:8px 0 4px}
