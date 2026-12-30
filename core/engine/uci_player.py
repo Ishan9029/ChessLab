@@ -63,9 +63,9 @@ class UciPlayer:
         cfg: dict[str, object] = {}
 
         if "Threads" in opts:
-            cfg["Threads"] = 2 if full_strength else max(1, min(2, (os.cpu_count() or 2) // 2))
+            cfg["Threads"] = int(os.getenv("CHESSLAB_UCI_THREADS", "0")) or (2 if full_strength else max(1, min(2, (os.cpu_count() or 2) // 2)))
         if "Hash" in opts:
-            cfg["Hash"] = 128 if full_strength else 64
+            cfg["Hash"] = int(os.getenv("CHESSLAB_UCI_HASH_MB", "0")) or (128 if full_strength else 64)
 
         if full_strength:
             if "UCI_LimitStrength" in opts:

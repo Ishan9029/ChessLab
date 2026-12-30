@@ -43,6 +43,8 @@ const state = {
   replay: null,
 };
 
+const esc = (value) => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
 function api(path, opts) {
   return fetch(path, {
     headers: { "Content-Type": "application/json" },
@@ -167,7 +169,7 @@ function renderHome() {
   app.innerHTML = nav() + `
     <div class="hero">
       <h1>ChessLab</h1>
-      <p>Play on this laptop or from any device on the Wi‑Fi.</p>
+      <p>${state.health?.publicDemo ? "Version 1.0 · Public CPU demo. Use pseudonyms; shared history is temporary." : "Play on this laptop or from any device on the Wi‑Fi."}</p>
     </div>
     <div class="cards">${cards.map((c) => `
       <div class="card" onclick="openSetup('${c.mode}')">
@@ -241,8 +243,8 @@ function renderSetup() {
       <button class="${f.colors==="random"?"on":""}" onclick="setForm('colors','random')">Random</button>
     </div></div>`;
   } else {
-    body += `<div class="field"><label>White nickname</label><input id="nw" type="text" placeholder="Player 1" value="${f.names.white}"></div>`;
-    body += `<div class="field"><label>Black nickname</label><input id="nb" type="text" placeholder="Player 2" value="${f.names.black}"></div>`;
+    body += `<div class="field"><label>White nickname</label><input id="nw" type="text" placeholder="Player 1" maxlength="40" value="${esc(f.names.white)}"></div>`;
+    body += `<div class="field"><label>Black nickname</label><input id="nb" type="text" placeholder="Player 2" maxlength="40" value="${esc(f.names.black)}"></div>`;
     body += `<div class="field"><label>Board</label><div class="seg">
       <button class="${f.autoRotate?"on":""}" onclick="setForm('autoRotate',true)">Auto-rotate</button>
       <button class="${!f.autoRotate?"on":""}" onclick="setForm('autoRotate',false)">Fixed</button>
@@ -408,8 +410,8 @@ function renderGame() {
     </div>`;
   }
   const overlay = g.status !== "playing" ? `<div class="overlay"><div class="box">
-    <h2>${g.statusText || "Game over"}</h2>
-    <p>${g.endReason || ""}</p>
+    <h2>${esc(g.statusText || "Game over")}</h2>
+    <p>${esc(g.endReason)}</p>
     <button class="primary" onclick="goHome()">Home</button>
   </div></div>` : "";
   const promo = state.promo ? `<div class="overlay"><div class="box"><h2>Promote</h2>
@@ -431,8 +433,8 @@ function renderGame() {
       <div class="side">
         <h3>Moves</h3>
         <div class="moves">${moveHtml || "<span class='note'>No moves yet</span>"}</div>
-        <div class="think">${g.thinking || ""}</div>
-        <div class="err">${g.error || ""}</div>
+        <div class="think">${esc(g.thinking)}</div>
+        <div class="err">${esc(g.error)}</div>
         <div class="row-btns">
           <button class="ghost" onclick="viewPly(${(g.viewPly||0)-1})">◀</button>
           <button class="ghost" onclick="viewPly(${(g.viewPly||0)+1})">▶</button>
@@ -450,7 +452,7 @@ function playerBar(g, color) {
   const name = g.players?.[color]?.name || (color === "white" ? "White" : "Black");
   const clock = g.clocks?.[color] || 0;
   return `<div class="playerbar">
-    <strong>${name}</strong>
+    <strong>${esc(name)}</strong>
     <span class="clock ${g.turn===color?"active":""} ${clock<30?"low":""}">${clockFmt(clock)}</span>
   </div>`;
 }
@@ -462,12 +464,12 @@ function renderHistory() {
   const rows = (state.history || []).map((g) => `
     <tr onclick="openReplay('${g.id}')">
       <td>${(g.created_at||"").slice(0,19).replace("T"," ")}</td>
-      <td>${g.white_name} vs ${g.black_name}</td>
-      <td>${g.result || ""}</td>
-      <td>${g.end_reason || ""}</td>
+      <td>${esc(g.white_name)} vs ${esc(g.black_name)}</td>
+      <td>${esc(g.result)}</td>
+      <td>${esc(g.end_reason)}</td>
     </tr>`).join("");
   app.innerHTML = nav() + `<div class="hist">
-    <h1>History</h1>
+    <h1>History</h1>${state.health?.publicDemo ? "<p class=\"note\">Public, temporary demonstration history.</p>" : ""}
     <table><thead><tr><th>When</th><th>Players</th><th>Result</th><th>Reason</th></tr></thead>
     <tbody>${rows || "<tr><td colspan=4>No games yet</td></tr>"}</tbody></table>
   </div>`;
@@ -483,16 +485,17 @@ window.openReplay = async (id) => {
 function renderReplay() {
   const row = state.replay;
   app.innerHTML = nav() + `<div class="setup">
-    <h1>${row.white_name} vs ${row.black_name}</h1>
-    <p class="sub">${row.result || ""} — ${row.end_reason || ""}</p>
-    <pre style="white-space:pre-wrap;color:#ddd">${row.pgn || ""}</pre>
+    <h1>${esc(row.white_name)} vs ${esc(row.black_name)}</h1>
+    <p class="sub">${esc(row.result)} — ${esc(row.end_reason)}</p>
+    <pre style="white-space:pre-wrap;color:#ddd">${esc(row.pgn)}</pre>
     <div class="row-btns">
-      <button class="ghost" onclick="navigator.clipboard.writeText(${JSON.stringify(row.pgn||"")})">Copy PGN</button>
+      <button class="ghost" id="copy-pgn">Copy PGN</button>
       <button class="ghost" onclick="goHistory()">Back</button>
     </div>
-  </div>`;
+    </div>`;
+  document.getElementById("copy-pgn").onclick = () => navigator.clipboard.writeText(String(row.pgn || ""));
 }
 
 loadMeta().then(render).catch((e) => {
-  app.innerHTML = `<div class="setup"><h1>Cannot reach API</h1><p>${e.message}</p></div>`;
+  app.innerHTML = `<div class="setup"><h1>Cannot reach API</h1><p>${esc(e.message)}</p></div>`;
 });

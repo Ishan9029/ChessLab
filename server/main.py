@@ -61,8 +61,8 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="ChessLab", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=[] if os.getenv("CHESSLAB_PUBLIC_DEMO") == "1" else ["*"],
+    allow_credentials=os.getenv("CHESSLAB_PUBLIC_DEMO") != "1",
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -72,7 +72,8 @@ app.add_middleware(
 def health():
     return {
         "ok": True,
-        "lan": lan_ipv4(),
+        "lan": None if os.getenv("CHESSLAB_PUBLIC_DEMO") == "1" else lan_ipv4(),
+        "publicDemo": os.getenv("CHESSLAB_PUBLIC_DEMO") == "1",
         "liveGames": manager.live_count(),
         "maxGames": MAX_CONCURRENT_GAMES,
         "stockfish": bool(find_stockfish()),

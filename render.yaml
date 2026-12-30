@@ -2,18 +2,19 @@ services:
   - type: web
     name: chesslab
     runtime: docker
+    plan: free
     dockerfilePath: ./Dockerfile
     dockerContext: .
+    healthCheckPath: /api/health
+    autoDeployTrigger: "off"
     envVars:
+      - key: CHESSLAB_PUBLIC_DEMO
+        value: "1"
       - key: MAX_CONCURRENT_GAMES
-        value: "2"
+        value: "1"
+      - key: CHESSLAB_UCI_HASH_MB
+        value: "16"
+      - key: CHESSLAB_UCI_THREADS
+        value: "1"
       - key: STOCKFISH_PATH
         value: /usr/games/stockfish
-      - key: DATABASE_URL
-        fromDatabase:
-          name: chesslab-db
-          property: connectionString
-
-databases:
-  - name: chesslab-db
-    plan: free
