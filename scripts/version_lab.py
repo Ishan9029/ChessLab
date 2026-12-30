@@ -25,6 +25,10 @@ class LabError(Exception):
     pass
 
 
+class ReleaseNotFound(LabError):
+    pass
+
+
 def get_json(url, timeout=2):
     with urlopen(url,timeout=timeout) as response:
         return json.load(response)
@@ -79,6 +83,67 @@ class VersionLab:
                 rows.append({"version":name,"summary":parts[1] if len(parts)>1 else "Local release",
                              "commit":self.git("rev-parse",name+"^{commit}"),"sort":tuple(map(int,match.groups()))})
         return sorted(rows,key=lambda r:r["sort"],reverse=True)
+
+    def release_notes(self, name):
+        """Read documentation and immutable tag metadata; never launch a release."""
+        if not TAG.fullmatch(name):
+            raise ReleaseNotFound("Unknown release")
+        rows = self.versions()
+        index = next((i for i, row in enumerate(rows) if row["version"] == name), None)
+        if index is None:
+            raise ReleaseNotFound("Unknown release")
+        row = rows[index]
+        previous = rows[index + 1] if index + 1 < len(rows) else None
+
+        def read_doc(relative):
+            try:
+                return (self.repo / relative).read_text(encoding="utf-8")
+            except (FileNotFoundError, OSError):
+                return ""
+
+        def plain(value):
+            # The API provides text, never executable markup or rendered HTML.
+            value = re.sub(r"\[([^\]]+)\]\((https?://[^)]+)\)", r"\1 (\2)", value)
+            return value.replace("**", "").replace("`", "").strip()
+
+        number = name[1:]
+        journal = read_doc("docs/DEVELOPMENT_JOURNAL.md")
+        headings = list(re.finditer(r"^##[ \t]+(.+)$", journal, re.M))
+        sections = []
+        title = row["summary"]
+        for i, heading in enumerate(headings):
+            if not re.match(r"(?:\d+\.\s+)?Version\s+" + re.escape(number) + r"(?![\d.])", heading.group(1)):
+                continue
+            title = plain(heading.group(1))
+            body = journal[heading.end():headings[i+1].start() if i+1 < len(headings) else len(journal)]
+            for line in body.splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                label = re.match(r"\*\*([^*]+):\*\*\s*(.*)", line)
+                if label:
+                    sections.append({"title": label.group(1), "text": plain(label.group(2))})
+                elif sections:
+                    sections[-1]["text"] += "\n" + plain(line)
+                else:
+                    sections.append({"title": "Notes", "text": plain(line)})
+            break
+        changelog = read_doc("CHANGELOG.md")
+        changelog_summary = next((plain(m.group(1)) for m in re.finditer(
+            r"^\|\s*" + re.escape(number) + r"\s*\|[^|]*\|([^|]+)\|", changelog, re.M)), "")
+        if previous:
+            diff = self.git("diff", "--stat", "--no-color", previous["commit"], row["commit"])
+            commits = self.git("log", "--oneline", "--no-color", previous["commit"] + ".." + row["commit"])
+        else:
+            diff = ""
+            commits = ""
+        def public(item):
+            return {k: v for k, v in item.items() if k != "sort"} if item else None
+
+        return {"release": public(row), "previous": public(previous), "title": title,
+                "changelog": changelog_summary, "sections": sections,
+                "diff": diff[:20000], "commits": commits[:15000],
+                "documented": bool(sections)}
 
     def status(self):
         with self.lock:
@@ -205,6 +270,10 @@ def serve(port,lab):
             if self.path=="/":self.send(200,"text/html; charset=utf-8",html)
             elif self.path=="/api/versions":
                 try:self.json(200,lab.status())
+                except LabError as error:self.json(500,{"error":str(error)})
+            elif self.path.startswith("/api/release-notes/"):
+                try:self.json(200,lab.release_notes(self.path.removeprefix("/api/release-notes/")))
+                except ReleaseNotFound as error:self.json(404,{"error":str(error)})
                 except LabError as error:self.json(500,{"error":str(error)})
             else:self.json(404,{"error":"Not found"})
 
