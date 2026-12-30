@@ -133,5 +133,6 @@ Training new models, public arbitrary-binary execution, publishing private weigh
 
 ### Dataset preparation stage
 - [x] Bounded local PGN inspection, eligibility and duplicate review, reproducible whole-game split, clean PGN exports and inspection report; integrated with the reference notebook's split convention.
+- [x] Explicit prepared-data link to a supervised stage, editable local path, separate data seed and exact input preflight in generated notebooks.
 - [ ] Streaming full-file inspection, compressed Lichess archives, incremental progress and cancel, dataset version catalog and stronger cross-split position leakage diagnostics. Keep provenance and licensing explicit.
 - Acceptance: import a controlled game sample, explain exact exclusions, export actual legal PGN and reproduce its split in a generated notebook without starting training.
