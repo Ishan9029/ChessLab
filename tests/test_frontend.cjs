@@ -42,3 +42,20 @@ test("Arena allows independent model selections and sends both to API", async ()
   assert.equal(payloads[0].engine_b.model_file, "beta.pt");
 });
 
+
+test("Human-facing names keep exact engine and checkpoint identities distinct",()=>{
+ const source=fs.readFileSync(path.join(__dirname,"../static/app.js"),"utf8");
+ const context=vm.createContext({document:{getElementById(){return {innerHTML:""}}},window:{},alert(){}});
+ const result=JSON.parse(vm.runInContext(source+`\nJSON.stringify({
+  iter:checkpointInfo("sonox_iter_18.pt"),sample:checkpointInfo("sonox_sl_2000.pt"),
+  best:checkpointInfo("sonox_sl_best.pt"),torch:friendlyEngine({id:"torch",name:"Torch v4d"}),
+  unknown:checkpointInfo("novel_architecture.pt"),select:competitorName({id:"alphazero",name:"SONOX",model_file:"sonox_iter_18.pt"})
+ })`,context));
+ assert.equal(result.iter.label,"Self-play iteration 18");
+ assert.equal(result.sample.label,"Supervised checkpoint 2000");
+ assert.match(result.sample.description,/not a chess rating/);
+ assert.equal(result.best.label,"Supervised best checkpoint");
+ assert.equal(result.torch,"Torch");
+ assert.match(result.unknown.description,/not established/);
+ assert.equal(result.select,"SONOX · Self-play iteration 18");
+});

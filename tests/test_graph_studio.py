@@ -79,3 +79,11 @@ def test_layout_persists_but_does_not_change_architecture_hash(tmp_path):
     assert result["sha256"]==initial["sha256"]
     record=GraphStore(tmp_path).save(moved)
     assert GraphStore(tmp_path).get(record["id"])["graph"]["layout"]=={"x":{"x":250,"y":75},"o":{"x":25,"y":300}}
+
+def test_template_names_and_technical_context_preserve_ids():
+    items={t["id"]:t for t in templates()}
+    assert set(items)=={"blank","sonox","alphazero","lc0","transformer","nnue","recurrent"}
+    assert items["transformer"]["title"]=="Attention-based chess model"
+    assert items["nnue"]["title"]=="Compact position evaluator"
+    assert "NNUE" in items["nnue"]["technical_basis"]
+    assert all(t["technical_basis"] and t["description"] for t in items.values())

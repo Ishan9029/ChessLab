@@ -1,3 +1,5 @@
+const APP_VERSION = "3.9";
+
 const PIECES = {
   P: "/static/pieces/wp.png",
   N: "/static/pieces/wknight.png",
@@ -47,7 +49,7 @@ const state = {
   ws: null,
   sel: null,
   promo: null,
-  history: [],
+  history: [], historyError:"", historyLoading:false, historyRequest:0,
   replay: null,
   benchmarkRuns: [],
   benchmarkRun: null,
@@ -149,35 +151,49 @@ function render() {
   else if (state.view === "replay") renderReplay();
 }
 
+function ensureActiveNavigation(){
+  const nav=app.querySelector?.(".research-nav nav"),item=nav?.querySelector(".nav-current");
+  if(!nav||!item)return;
+  const r=nav.getBoundingClientRect(),b=item.getBoundingClientRect();
+  if(b.right>r.right)nav.scrollLeft+=b.right-r.right+7;
+  else if(b.left<r.left)nav.scrollLeft-=r.left-b.left+7;
+}
+window.addEventListener?.("resize",()=>window.requestAnimationFrame?.(ensureActiveNavigation));
 function nav() {
-  window.requestAnimationFrame?.(()=>{const nav=app.querySelector(".research-nav nav"),item=nav?.querySelector(".nav-current");if(nav&&item){const r=nav.getBoundingClientRect(),b=item.getBoundingClientRect();if(b.right>r.right)nav.scrollLeft+=b.right-r.right+7;else if(b.left<r.left)nav.scrollLeft-=r.left-b.left+7;}});
+  window.requestAnimationFrame?.(ensureActiveNavigation);
   const items=[
     ["Overview","goHome()","home"],["Models","goCatalog()","catalog"],["Compare","openSetup('arena')","setup"],
     ["Benchmarks","goBenchmarks()","benchmarks"],["Diagnostics","goDiagnostics()","diagnostics"],
     ["Studio","goGraph()","graph"],["Training","goTraining()","training"],["History","goHistory()","history"]
   ];
-  const active=state.view==="studio"?"graph":state.view==="replay"?"history":state.view;
-  return `<header class="topbar research-nav"><button class="brand research-brand" onclick="goHome()" aria-label="ChessLab home"><span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="5" width="22" height="22" rx="5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9 16h14M16 9v14M9 9l14 14" stroke="currentColor" stroke-width="1.3" opacity=".8"/><circle cx="9" cy="9" r="2.4" fill="currentColor"/><circle cx="23" cy="23" r="2.4" fill="currentColor"/><circle cx="16" cy="16" r="3" fill="currentColor"/></svg></span><span class="brand-word">Chess<span>Lab</span></span><small class="version-tag">v3.8</small></button>
+  const active=state.view==="studio"?"graph":state.view==="replay"?"history":state.view==="setup"&&state.setupMode!=="arena"?"":state.view==="game"&&state.game?.mode==="arena"?"setup":state.view;
+  return `<header class="topbar research-nav"><button class="brand research-brand" onclick="goHome()" aria-label="ChessLab home"><span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="5" width="22" height="22" rx="5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9 16h14M16 9v14M9 9l14 14" stroke="currentColor" stroke-width="1.3" opacity=".8"/><circle cx="9" cy="9" r="2.4" fill="currentColor"/><circle cx="23" cy="23" r="2.4" fill="currentColor"/><circle cx="16" cy="16" r="3" fill="currentColor"/></svg></span><span class="brand-word">Chess<span>Lab</span></span><small class="version-tag">v${APP_VERSION}</small></button>
   <nav aria-label="Main navigation">${items.map(([label,action,view])=>`<button class="ghost nav-item ${active===view?"nav-current":""}" onclick="${action}" ${active===view?'aria-current="page"':""}>${label}</button>`).join("")}</nav></header>`;
 }
 
 function goHome() {
   clearBoardDrag();
   if (state.ws) { state.ws.close(); state.ws = null; }
-  stopBenchmarkPolling();
+  stopBenchmarkPolling();stopDiagPolling();
   state.gamePaint = null;
   state.view = "home";
   loadMeta().then(render);
 }
 
-function goHistory() {
+async function goHistory() {
   if (state.ws) { alert("Leave the current game before opening History."); return; }
-  stopBenchmarkPolling();
-  api("/api/games").then((d) => {
-    state.history = d.games || [];
-    state.view = "history";
-    render();
-  });
+  stopBenchmarkPolling();stopDiagPolling();
+  const request=++state.historyRequest;
+  state.view="history";state.historyError="";state.historyLoading=true;renderHistory();
+  try{
+    const d=await api("/api/games");
+    if(state.view!=="history"||request!==state.historyRequest)return;
+    state.history=d.games||[];
+  }catch(e){
+    if(state.view==="history"&&request===state.historyRequest)state.historyError=e.message;
+  }finally{
+    if(state.view==="history"&&request===state.historyRequest){state.historyLoading=false;renderHistory();}
+  }
 }
 
 async function loadMeta() {
@@ -220,7 +236,45 @@ function dashSnapshot(){
 function dashTool(action,icon,title,desc){
   return `<button class="research-tool" onclick="${action}"><span class="tool-icon">${dashIcon(icon)}</span><span class="tool-copy"><strong>${title}</strong><span>${desc}</span></span><span class="tool-arrow" aria-hidden="true">↗</span></button>`;
 }
-function dashRunLabel(run){return escapeHTML(run?.engine_a?.name||"Model A")+" vs "+escapeHTML(run?.engine_b?.name||"Model B");}
+const ENGINE_NAMES={stockfish:"Stockfish",alphazero:"SONOX",reckless:"Reckless",plentychess:"PlentyChess",torch:"Torch",obsidian:"Obsidian",caissa:"Caissa",berserk:"Berserk",dragon:"Dragon by Komodo"};
+function friendlyEngine(e){
+  if(!e)return "Chess engine";
+  return ENGINE_NAMES[e.id||e.engineId]||e.name||"Chess engine";
+}
+function checkpointInfo(file){
+  const name=String(file||"");
+  const iter=name.match(/^sonox_iter_(\d+)\.p(?:t|th)$/i);
+  if(iter)return {label:"Self-play iteration "+iter[1],description:"A SONOX model saved after self-play training. The iteration number identifies the checkpoint."};
+  if(/^sonox_sl_best\.p(?:t|th)$/i.test(name))return {label:"Supervised best checkpoint",description:"SONOX checkpoint labeled best during supervised learning on recorded games. Playing strength is not independently guaranteed."};
+  const sl=name.match(/^sonox_sl_(\d+)\.p(?:t|th)$/i);
+  if(sl)return {label:"Supervised checkpoint "+sl[1],description:"SONOX saved during supervised learning. The number is its saved identifier, not a chess rating."};
+  const stem=name.replace(/\.(pt|pth)$/i,"").replace(/^sonox[_ -]*/i,"").replace(/[_-]+/g," ").trim();
+  return {label:stem? "Saved model: "+stem:"Saved neural model",description:"A local trained-weight file. Its training method and playing strength are not established by the filename."};
+}
+function engineName(e){
+  if(!e)return "Unknown engine";
+  const name=friendlyEngine(e),raw=e.name||name;
+  return raw===name?name:raw.startsWith(name)?name+" · version "+raw.slice(name.length).trim().replace(/^v(?=\d)/i,""):raw;
+}
+function engineDescription(e){
+  if(e.protocol==="alphazero")return "ChessLab's AlphaZero-inspired neural model. Select a saved set of learned weights.";
+  if(e.id==="stockfish")return "General-purpose chess analysis and comparison engine; a useful reference opponent.";
+  return e.protocol==="uci"?"External chess engine connected through the Universal Chess Interface (UCI).":"Remote chess engine; requires configuration.";
+}
+function competitorName(e,fallback="Model"){
+  if(!e)return fallback;
+  const file=e.model_file||e.modelFile;
+  return file?"SONOX · "+checkpointInfo(file).label:friendlyEngine(e);
+}
+function gamePlayerName(name,engineId){
+  if(!engineId)return name||"Player";
+  const match=String(name||"").match(/^SONOX \(([^)]+\.p(?:t|th))\)$/i);
+  return match?"SONOX · "+checkpointInfo(match[1]).label:competitorName({id:engineId,name});
+}
+function diagnosticSuiteName(id){return {"mate-in-one-v1":"Checkmate in one","mate-in-two-v1":"Forced checkmate in two","defend-mate-v1":"Avoid immediate checkmate"}[id]||id;}
+function openingSuiteName(id){return {"initial-v1":"Starting position","mixed-openings-v1":"Mixed openings"}[id]||id;}
+function dashRunLabel(run){return escapeHTML(competitorName(run?.engine_a,"Model A"))+" vs "+escapeHTML(competitorName(run?.engine_b,"Model B"));}
+
 function dashBenchmark(d){
   const run=d?.bench?.runs?.[0];
   if(!d)return '<p class="dash-empty">Loading saved benchmark data…</p>';
@@ -237,13 +291,13 @@ function dashDiagnostic(d){
   if(!d.diag)return '<p class="dash-empty">Diagnostic records could not be loaded.</p>';
   const r=d.diag.runs[0];
   if(!r)return '<div class="dash-empty"><strong>Find the weak spots.</strong><p>Run exact position tests and inspect each missed move with evidence.</p><button class="ghost" onclick="goDiagnostics()">Start a diagnostic ↗</button></div>';
-  return `<div class="dash-run"><small>${escapeHTML(r.status.toUpperCase())} · LATEST SUITE</small><strong>${dashRunLabel(r)}</strong>${["a","b"].map(k=>{const v=r.summary[k];return `<div class="dash-diagnostic-row"><span>Model ${k.toUpperCase()}</span><strong>${v.solved} / ${v.tested}</strong><progress max="${Math.max(1,v.tested)}" value="${v.solved}" aria-label="Model ${k.toUpperCase()} solved positions"></progress></div>`;}).join("")}<p class="quiet">Exact suite: ${escapeHTML(r.suite)}. Not a general strength rating.</p><button class="ghost" onclick="goDiagnostics()">Inspect evidence ↗</button></div>`;
+  return `<div class="dash-run"><small>${escapeHTML(r.status.toUpperCase())} · LATEST SUITE</small><strong>${dashRunLabel(r)}</strong>${["a","b"].map(k=>{const v=r.summary[k];return `<div class="dash-diagnostic-row"><span>Model ${k.toUpperCase()}</span><strong>${v.solved} / ${v.tested}</strong><progress max="${Math.max(1,v.tested)}" value="${v.solved}" aria-label="Model ${k.toUpperCase()} solved positions"></progress></div>`;}).join("")}<p class="quiet">Exact suite: ${escapeHTML(diagnosticSuiteName(r.suite))}. Not a general strength rating.</p><button class="ghost" onclick="goDiagnostics()">Inspect evidence ↗</button></div>`;
 }
 function dashHistory(d){
   if(!d)return '<p class="dash-empty">Loading local game history…</p>';
   if(!d.history)return '<p class="dash-empty">Game history could not be loaded.</p>';
   const rows=d.history.games.slice(0,3);
-  return rows.length?rows.map(g=>`<div class="dash-history-row"><span><strong>${escapeHTML(g.white_name)} vs ${escapeHTML(g.black_name)}</strong><small>${escapeHTML(String(g.created_at||"").slice(0,10))}</small></span><span class="chip">${escapeHTML(({white:"White wins",black:"Black wins",draw:"Draw"})[g.result]||g.result||"Recorded")}</span></div>`).join(""):'<div class="dash-empty"><strong>No recorded games.</strong><p>Play a game or run an arena session to start your history.</p></div>';
+  return rows.length?rows.map(g=>`<div class="dash-history-row"><span><strong>${escapeHTML(gamePlayerName(g.white_name,g.white_engine))} vs ${escapeHTML(gamePlayerName(g.black_name,g.black_engine))}</strong><small>${escapeHTML(String(g.created_at||"").slice(0,10))}</small></span><span class="chip">${escapeHTML(resultLabel(g.result))}</span></div>`).join(""):'<div class="dash-empty"><strong>No recorded games.</strong><p>Play a game or run an arena session to start your history.</p></div>';
 }
 function dashDesigns(d){
   if(!d)return '<p class="dash-empty">Loading design revisions…</p>';
@@ -318,7 +372,7 @@ function renderHome() {
         ${dashTool("openSetup('vs_engine')","play","Play vs computer","Challenge an installed engine.")}
         ${dashTool("openSetup('pass_and_play')","people","Pass and play","Share a local two-player board.")}
       </div></section>
-      <footer class="dash-footer"><span>CHESSLAB · VERSION 3.2</span><span>Research first. Every result is evidence.</span></footer>
+      <footer class="dash-footer"><span>CHESSLAB · VERSION ${APP_VERSION}</span><span>Research first. Every result is evidence.</span></footer>
     </main>`;
   refreshDashboard();
 }
@@ -339,16 +393,20 @@ function renderCatalog() {
       for (const model of e.models) items.push({engine:e, model});
     } else items.push({engine:e, model:null});
   }
-  app.innerHTML = nav() + `<main class="research-shell catalog">
-    <div class="catalog-heading"><div><div class="eyebrow">MODEL INVENTORY</div><h1>Model library</h1><p>Select an installed checkpoint or UCI engine to build a comparison.</p></div><button class="ghost" onclick="goCatalog()">Refresh inventory</button></div>
-    <div class="catalog-grid">${items.map(({engine:e,model},i) => `
-      <article class="model-card">
-        <div class="model-card-top"><span class="tool-icon">${e.protocol==="alphazero"?"NN":"UCI"}</span><span class="chip ${e.available?"":"warn"}">${e.available?"Available":"Unavailable"}</span></div>
-        <h2>${escapeHTML(model || e.name)}</h2>
-        <p>${escapeHTML(model ? e.name + " · Neural checkpoint" : e.protocol.toUpperCase() + " engine")}</p>
-        ${!e.available ? `<p class="model-reason">${escapeHTML(e.reason)}</p>` : `<p class="model-reason">${e.levels?.length || 0} strength presets · local runtime</p>`}
-        <button class="ghost" data-compare-index="${i}" ${e.available?"":"disabled"}>Compare this model <span aria-hidden="true">↗</span></button>
-      </article>`).join("") || '<p class="quiet">No engine registry entries found.</p>'}</div></main>`;
+  const cards=(filter)=>items.map(({engine:e,model},i)=>({e,model,i})).filter(filter).map(({e,model,i})=>`
+      <article class="model-card" data-model-file="${escapeHTML(model||"")}" data-engine-id="${escapeHTML(e.id)}">
+        <div class="model-card-top"><span class="tool-icon">${e.protocol==="alphazero"?"AI":"ENGINE"}</span><span class="chip ${e.available?"":"warn"}">${e.available?"Ready to use":e.protocol==="uci"?"Not installed":"Unavailable"}</span></div>
+        <h2>${escapeHTML(model?"SONOX · "+checkpointInfo(model).label:friendlyEngine(e))}</h2>
+        <p>${escapeHTML(model?checkpointInfo(model).description:engineDescription(e))}</p>
+        <div class="model-technical"><small>${model?"SAVED FILE":"REGISTERED ENGINE / VERSION"}</small><code>${escapeHTML(model||e.name)}</code></div>
+        ${!e.available?`<p class="model-reason">${e.protocol==="uci"?"Engine program is not installed in the local library.":escapeHTML(e.reason)}</p><details class="model-detail"><summary>Technical details</summary><p>${escapeHTML(e.reason)}</p></details>`:`<p class="model-reason">${e.levels?.length||0} configurable search presets · runs locally</p>`}
+        <button class="ghost" data-compare-index="${i}" ${e.available?"":"disabled"}>Compare this ${model?"model":"engine"} <span aria-hidden="true">→</span></button>
+      </article>`).join("");
+  app.innerHTML=nav()+`<main class="research-shell catalog">
+    <div class="catalog-heading"><div><div class="eyebrow">MODEL INVENTORY</div><h1>Model library</h1><p>Choose a saved neural network or a chess engine to compare. Files and registered versions remain visible for reproducible experiments.</p></div><button class="ghost" onclick="goCatalog()">Refresh inventory</button></div>
+    <section class="catalog-group"><div class="section-heading"><div><div class="eyebrow">NEURAL NETWORKS</div><h2>Saved chess AI models</h2><p class="quiet">A checkpoint is a saved set of learned model weights. Compare different versions of the same architecture.</p></div></div><div class="catalog-grid">${cards(x=>x.e.protocol==="alphazero")||'<p class="quiet">No saved neural models found.</p>'}</div></section>
+    <section class="catalog-group"><div class="section-heading"><div><div class="eyebrow">REFERENCE OPPONENTS</div><h2>Chess engines</h2><p class="quiet">Installed chess programs for play and comparison. Their registered versions are shown for traceability.</p></div></div><div class="catalog-grid">${cards(x=>x.e.protocol!=="alphazero")||'<p class="quiet">No external engine registry entries found.</p>'}</div></section>
+    </main>`;
   app.querySelectorAll("[data-compare-index]").forEach(btn => {
     btn.addEventListener("click", () => {
       const {engine, model} = items[Number(btn.dataset.compareIndex)];
@@ -439,7 +497,7 @@ window.startBenchmark = async () => {
 };
 function benchmarkPreset(engineId,level) {
   const e=state.engines.find(e=>e.id===engineId);
-  if(e?.protocol==="alphazero") return level.simulations===0?"Network only":`${level.simulations} simulations · limit ${level.max_seconds}s`;
+  if(e?.protocol==="alphazero") return level.simulations===0?"Model prediction only (no search)":`${level.simulations} simulations · limit ${level.max_seconds}s`;
   return `${Math.round((level.movetime_seconds??0)*1000)} ms move budget${level.depth?" · depth "+level.depth:""}`;
 }
 function benchmarkCompetitor(side) {
@@ -504,12 +562,12 @@ function renderDiagnostics(){
     <button class="primary" onclick="startDiagnostic()" ${!valid||state.diagStarting||state.diagActive||state.health?.liveGames>0?"disabled":""}>${state.diagStarting?"Starting…":"Run position suite"}</button>
     <span class="quiet">Runs on your laptop with the chosen engine settings.</span>
    </section>
-   <section class="benchmark-list"><h2>Saved diagnostics</h2>${state.diagRuns.map(r=>`<button class="benchmark-row" data-diag-id="${escapeHTML(r.id)}"><span><strong>${escapeHTML(r.engine_a.name)} vs ${escapeHTML(r.engine_b.name)}</strong><small>${escapeHTML(r.suite)} · ${r.requested_positions} positions</small></span><span class="chip">${escapeHTML(r.status)}</span><span>→</span></button>`).join("")||'<p class="quiet">No diagnostic runs yet.</p>'}</section>
+   <section class="benchmark-list"><h2>Saved diagnostics</h2>${state.diagRuns.map(r=>`<button class="benchmark-row" data-diag-id="${escapeHTML(r.id)}"><span><strong>${escapeHTML(competitorName(r.engine_a))} vs ${escapeHTML(competitorName(r.engine_b))}</strong><small>${escapeHTML(diagnosticSuiteName(r.suite))} · ${r.requested_positions} positions</small></span><span class="chip">${escapeHTML(r.status)}</span><span>→</span></button>`).join("")||'<p class="quiet">No diagnostic runs yet.</p>'}</section>
   </main>`;
   for(const side of ["A","B"]){
     const f=state.form;
     document.getElementById("benchEng"+side).onchange=e=>{f["engine"+side]=e.target.value;f["model"+side]="";renderDiagnostics();};
-    const model=document.getElementById("benchModel"+side);if(model)model.onchange=e=>f["model"+side]=e.target.value;
+    const model=document.getElementById("benchModel"+side);if(model)model.onchange=e=>{f["model"+side]=e.target.value;const file=document.getElementById("benchModel"+side+"-file");if(file)file.textContent="Saved file: "+e.target.value;};
     document.getElementById("benchLevel"+side).onchange=e=>f["level"+side]=Number(e.target.value);
   }
   app.querySelectorAll("[data-diag-id]").forEach(btn=>btn.onclick=()=>openDiagnostic(btn.dataset.diagId));
@@ -555,7 +613,7 @@ function renderDiagResult(){
     ${[p.a,p.b].some(x=>["illegal","error"].includes(x.status))?'<p class="benchmark-method">Investigate move encoding, legal masking or engine configuration before drawing a strength conclusion.</p>':""}
    </div></div>`:"";
   app.innerHTML=nav()+`<main class="research-shell">
-   <div class="catalog-heading"><div><div class="eyebrow">DIAGNOSTIC RUN</div><h1>Tactical evidence</h1><p>${escapeHTML(r.engine_a.name)} vs ${escapeHTML(r.engine_b.name)} · ${escapeHTML(r.suite)}</p></div><span class="chip">${escapeHTML(r.status)}</span></div>
+   <div class="catalog-heading"><div><div class="eyebrow">DIAGNOSTIC RUN</div><h1>Tactical evidence</h1><p>${escapeHTML(competitorName(r.engine_a))} vs ${escapeHTML(competitorName(r.engine_b))} · ${escapeHTML(diagnosticSuiteName(r.suite))}</p></div><span class="chip">${escapeHTML(r.status)}</span></div>
    <section class="benchmark-result"><div class="diag-progress"><strong>${r.positions.length} / ${r.requested_positions} positions</strong><progress value="${r.positions.length}" max="${r.requested_positions}"></progress></div><div class="benchmark-metrics diag-metrics">${["a","b"].map(k=>`<article><span>Model ${k.toUpperCase()} · solved</span><strong>${s[k].solved}/${s[k].tested}</strong><small>${s[k].missed} missed · ${s[k].illegal} illegal · ${s[k].error} errors</small></article>`).join("")}</div>
    <div class="diag-motif"><h3>By tactical motif</h3>${motifs.map(m=>`<div class="diag-motif-row"><strong>${escapeHTML(label(m))}</strong>${["a","b"].map(k=>{const x=s[k].by_motif[m];const total=Object.values(x).reduce((a,b)=>a+b,0);return `<span>${k.toUpperCase()} ${x.solved}/${total}</span>`;}).join("")}</div>`).join("")||'<p class="quiet">Waiting for results.</p>'}</div>
    <p class="quiet">Observed results for this exact suite and presets only; not an Elo measurement.</p>
@@ -565,7 +623,7 @@ function renderDiagResult(){
 }
 function benchmarkRunList() {
   return `<div class="benchmark-list"><h2>Saved runs</h2>
-    ${state.benchmarkRuns.map(run=>`<button class="benchmark-row" data-run-id="${escapeHTML(run.id)}"><span><strong>${escapeHTML(run.engine_a.name)} vs ${escapeHTML(run.engine_b.name)}</strong><small>${escapeHTML(run.created_at.slice(0,16).replace("T"," "))} · ${run.requested_games} games · ${escapeHTML(run.opening_suite||"initial-v1")}${run.source_run_id?` · from ${escapeHTML(run.source_run_id.slice(0,8))}`:""}</small></span><span class="chip">${escapeHTML(run.status)}</span><span>↗</span></button>`).join("")||'<p class="quiet">No runs yet. Start a paired comparison to see its results here.</p>'}</div>`;
+    ${state.benchmarkRuns.map(run=>`<button class="benchmark-row" data-run-id="${escapeHTML(run.id)}"><span><strong>${escapeHTML(competitorName(run.engine_a))} vs ${escapeHTML(competitorName(run.engine_b))}</strong><small>${escapeHTML(run.created_at.slice(0,16).replace("T"," "))} · ${run.requested_games} games · ${escapeHTML(openingSuiteName(run.opening_suite||"initial-v1"))}${run.source_run_id?` · from ${escapeHTML(run.source_run_id.slice(0,8))}`:""}</small></span><span class="chip">${escapeHTML(run.status)}</span><span>↗</span></button>`).join("")||'<p class="quiet">No runs yet. Start a paired comparison to see its results here.</p>'}</div>`;
 }
 const reuseLabels={"games":"Games","max_plies":"Engine ply cap","opening_suite":"Opening suite","a.id":"A engine","a.model_file":"A checkpoint","a.level":"A strength preset","b.id":"B engine","b.model_file":"B checkpoint","b.level":"B strength preset"};
 function benchmarkConfiguration(run){
@@ -599,7 +657,7 @@ function benchmarkReuseHTML(){
   const source=state.benchmarkSource;if(!source)return "";
   const old=benchmarkConfiguration(source),current=currentBenchmarkConfiguration();
   const changes=Object.keys(old).filter(k=>old[k]!==current[k]).map(k=>({field:k,before:old[k],after:current[k]}));
-  return `<section class="reuse-panel"><div class="section-heading"><div><div class="eyebrow">FOLLOW-UP EXPERIMENT</div><h3>Reusing a recorded configuration</h3><p class="quiet">${escapeHTML(source.engine_a.name)} vs ${escapeHTML(source.engine_b.name)} · source ${escapeHTML(source.id.slice(0,8))}</p></div><button class="ghost" onclick="clearBenchmarkSource()">Remove link</button></div><div id="benchmark-reuse-changes">${reuseSetupChanges(changes,source)}</div><p class="quiet">Nothing runs automatically. Edit any settings, then Start benchmark. The next run fingerprints the actual artifacts again; same settings do not guarantee identical results.</p></section>`;
+  return `<section class="reuse-panel"><div class="section-heading"><div><div class="eyebrow">FOLLOW-UP EXPERIMENT</div><h3>Reusing a recorded configuration</h3><p class="quiet">${escapeHTML(competitorName(source.engine_a))} vs ${escapeHTML(competitorName(source.engine_b))} · source ${escapeHTML(source.id.slice(0,8))}</p></div><button class="ghost" onclick="clearBenchmarkSource()">Remove link</button></div><div id="benchmark-reuse-changes">${reuseSetupChanges(changes,source)}</div><p class="quiet">Nothing runs automatically. Edit any settings, then Start benchmark. The next run fingerprints the actual artifacts again; same settings do not guarantee identical results.</p></section>`;
 }
 function refreshBenchmarkReuse(){
   const el=document.getElementById("benchmark-reuse-changes"),source=state.benchmarkSource;if(!el||!source)return;
@@ -641,7 +699,7 @@ function openingPlanHTML(){
 }
 function recordedOpeningPlan(r){
   if(!r.opening_plan)return "";
-  return `<section class="benchmark-result"><div class="eyebrow">REPRODUCIBLE MATCH DESIGN</div><h2>Opening pair coverage</h2><p class="quiet">${escapeHTML(r.opening_suite)} · ${r.max_plies} engine plies per game maximum. Prescribed moves are not counted as engine decisions.</p><div class="opening-plan-grid">${r.opening_plan.map(o=>{const pair=r.games.filter(g=>o.games.includes(g.game)),scored=pair.filter(g=>["a_win","b_win","draw"].includes(g.outcome));return `<article><small>PAIR ${o.pair} · ${pair.length}/2 RECORDED</small><strong>${escapeHTML(o.title)}</strong><code>${escapeHTML(o.san.join(" ")||"Standard start")}</code><span>${scored.length}/2 scored · ${pair.length-scored.length} excluded</span></article>`;}).join("")}</div></section>`;
+  return `<section class="benchmark-result"><div class="eyebrow">REPRODUCIBLE MATCH DESIGN</div><h2>Opening pair coverage</h2><p class="quiet">${escapeHTML(openingSuiteName(r.opening_suite))} · ${r.max_plies} engine half-moves maximum. Prescribed moves are not counted as engine decisions.</p><div class="opening-plan-grid">${r.opening_plan.map(o=>{const pair=r.games.filter(g=>o.games.includes(g.game)),scored=pair.filter(g=>["a_win","b_win","draw"].includes(g.outcome));return `<article><small>PAIR ${o.pair} · ${pair.length}/2 RECORDED</small><strong>${escapeHTML(o.title)}</strong><code>${escapeHTML(o.san.join(" ")||"Standard start")}</code><span>${scored.length}/2 scored · ${pair.length-scored.length} excluded</span></article>`;}).join("")}</div></section>`;
 }
 function renderBenchmarks() {
   if(state.benchmarkRun){renderBenchmarkResult();return;}
@@ -653,8 +711,8 @@ function renderBenchmarks() {
       ${benchmarkReuseHTML()}
       <div class="comparison-grid">${benchmarkCompetitor("A")}${benchmarkCompetitor("B")}</div>
       <div class="benchmark-settings"><div class="field"><label for="benchGames">Games (even for color balance)</label><select id="benchGames">${[2,4,6,8,10,12,20].map(n=>`<option value="${n}" ${n===state.benchmarkGames?"selected":""}>${n} games</option>`).join("")}</select></div>
-      <div class="field"><label for="benchPlies">Maximum engine plies per game</label><select id="benchPlies">${Array.from(new Set([40,80,120,160,200,300,state.benchmarkPlies])).sort((a,b)=>a-b).map(n=>`<option value="${n}" ${n===state.benchmarkPlies?"selected":""}>${n} plies</option>`).join("")}</select></div></div>
-      <div class="field"><label for="benchOpening">Opening suite</label><select id="benchOpening">${state.benchmarkOpeningSuites.map(s=>`<option value="${escapeHTML(s.id)}" ${s.id===state.benchmarkOpeningId?"selected":""}>${escapeHTML(s.title)} · ${escapeHTML(s.id)}</option>`).join("")}</select></div>
+      <div class="field"><label for="benchPlies">Maximum engine moves (half-moves)</label><select id="benchPlies">${Array.from(new Set([40,80,120,160,200,300,state.benchmarkPlies])).sort((a,b)=>a-b).map(n=>`<option value="${n}" ${n===state.benchmarkPlies?"selected":""}>${n} half-moves</option>`).join("")}</select></div></div>
+      <div class="field"><label for="benchOpening">Opening suite</label><select id="benchOpening">${state.benchmarkOpeningSuites.map(s=>`<option value="${escapeHTML(s.id)}" ${s.id===state.benchmarkOpeningId?"selected":""}>${escapeHTML(s.title)}</option>`).join("")}</select></div>
       ${openingPlanHTML()}
       <p class="benchmark-method"><strong>Method:</strong> each pair starts with the same prescribed opening and swaps colors. Each uses its selected strength preset, not a calibrated equal-compute budget. Prescribed opening moves are excluded from engine latency and ply limit. Games reaching the limit, errors, and cancellations are excluded from scoring. This is not an Elo estimate.</p>
       ${paused?'<p class="comparison-hint">End active play sessions or wait for the current benchmark before starting another run.</p>':""}
@@ -665,7 +723,7 @@ function renderBenchmarks() {
   for(const side of ["A","B"]){
     const eng=document.getElementById("benchEng"+side),model=document.getElementById("benchModel"+side),level=document.getElementById("benchLevel"+side);
     if(eng)eng.onchange=()=>{state.form["engine"+side]=eng.value;state.form["model"+side]="";renderBenchmarks();};
-    if(model)model.onchange=()=>{state.form["model"+side]=model.value;refreshBenchmarkReuse();};
+    if(model)model.onchange=()=>{state.form["model"+side]=model.value;const file=document.getElementById("benchModel"+side+"-file");if(file)file.textContent="Saved file: "+model.value;refreshBenchmarkReuse();};
     if(level)level.onchange=()=>{state.form["level"+side]=Number(level.value);refreshBenchmarkReuse();};
   }
   document.getElementById("benchGames").onchange=e=>{state.benchmarkGames=Number(e.target.value);renderBenchmarks();};
@@ -681,9 +739,9 @@ function spectatorHTML(r) {
   const black = p.a_color === "white" ? r.engine_b : r.engine_a;
   const live = benchmarkInProgress(r);
   return `<section class="benchmark-result spectator-section"><div class="section-heading"><div><div class="eyebrow">SPECTATOR / GAME ${p.game} OF ${r.requested_games}</div><h2>${live?"Live board":"Last recorded position"}</h2></div><span class="chip ${live?"live-indicator":""}">${live?"LIVE":"FINISHED"}</span></div>
-    <div class="spectator-grid"><div class="spectator-boardcol"><div class="spectator-player"><span class="color-token black-token"></span><strong>${escapeHTML(black.name)}</strong><small>Black / ${p.a_color==="black"?"A":"B"}</small></div>
+    <div class="spectator-grid"><div class="spectator-boardcol"><div class="spectator-player"><span class="color-token black-token"></span><strong>${escapeHTML(competitorName(black))}</strong><small>Black / ${p.a_color==="black"?"A":"B"}</small></div>
       ${renderBoard({fen:p.fen,lastMove:p.last_move,check:p.check,turn:p.turn,orientation:"white"},false)}
-      <div class="spectator-player"><span class="color-token white-token"></span><strong>${escapeHTML(white.name)}</strong><small>White / ${p.a_color==="white"?"A":"B"}</small></div></div>
+      <div class="spectator-player"><span class="color-token white-token"></span><strong>${escapeHTML(competitorName(white))}</strong><small>White / ${p.a_color==="white"?"A":"B"}</small></div></div>
     <div class="spectator-details"><div class="eyebrow">POSITION</div><strong class="spectator-ply">Ply ${p.ply}</strong><p>${live?escapeHTML(p.turn)+" to move":"Final snapshot"}</p>
       ${p.opening?`<p class="quiet">Opening: ${escapeHTML(p.opening)} · ${p.engine_ply} engine plies</p>`:""}<div class="last-move-label"><span>Last move</span><strong>${escapeHTML(p.last_san||"Starting position")}</strong><small>${p.last_move?escapeHTML(p.last_move.slice(0,2))+" to "+escapeHTML(p.last_move.slice(2,4)):""}</small></div>
       <div class="spectator-progress"><strong>${r.games.length} / ${r.requested_games} recorded</strong><progress max="${r.requested_games}" value="${r.games.length}"></progress>${live?`<button class="ghost" onclick="cancelBenchmark()" ${r.cancel_requested?"disabled":""}>${r.cancel_requested?"Cancellation requested":"Cancel after current search"}</button>`:""}</div><p class="quiet">Tracks the authoritative game position without affecting engine search. Fast games may advance several moves between updates.</p></div></div></section>`;
@@ -763,7 +821,7 @@ function renderBenchmarkResult(){
   const sameBoard = oldBoard && previous && current && previous.id===current.id && previous.fen===current.fen;
   const expanded = app.querySelector(".benchmark-result details")?.open;
   app.innerHTML=nav()+`<main class="research-shell benchmarks">
-    <div class="catalog-heading"><div><div class="eyebrow">BENCHMARK RUN</div><h1>Comparison results</h1><p>${escapeHTML(r.engine_a.name)} vs ${escapeHTML(r.engine_b.name)}</p></div><button class="ghost" onclick="newBenchmark()">Back to runs</button></div>
+    <div class="catalog-heading"><div><div class="eyebrow">BENCHMARK RUN</div><h1>Comparison results</h1><p>${escapeHTML(competitorName(r.engine_a))} vs ${escapeHTML(competitorName(r.engine_b))}</p></div><button class="ghost" onclick="newBenchmark()">Back to runs</button></div>
     ${spectatorHTML(r)}
     <section class="benchmark-result"><div class="section-heading"><div><div class="eyebrow">PROGRESS</div><h2>${attempts} / ${r.requested_games} games recorded</h2></div><span class="chip">${escapeHTML(r.status)}</span></div>
       <progress max="100" value="${pct}">${pct}%</progress>
@@ -812,7 +870,7 @@ window.goHistory = goHistory;
 function engineSelect(id, selected) {
   const opts = state.engines.map((e) => {
     const mark = e.available ? "" : " (unavailable)";
-    return `<option value="${e.id}" ${e.id === selected ? "selected" : ""} ${e.available ? "" : "disabled"}>${e.name}${mark}</option>`;
+    return `<option value="${escapeHTML(e.id)}" ${e.id === selected ? "selected" : ""} ${e.available ? "" : "disabled"}>${escapeHTML(e.protocol==="alphazero"?"SONOX · neural model":engineName(e))}${mark}</option>`;
   }).join("");
   return `<select id="${id}">${opts}</select>`;
 }
@@ -831,7 +889,7 @@ function checkpointSelect(engineId, key, id, label) {
     return "";
   }
   if (!eng.models.includes(state.form[key])) state.form[key] = eng.models[0];
-  return `<div class="field"><label for="${id}">${label}</label><select id="${id}">${eng.models.map(m => `<option value="${escapeHTML(m)}" ${m===state.form[key]?"selected":""}>${escapeHTML(m)}</option>`).join("")}</select></div>`;
+  return `<div class="field"><label for="${id}">${label}</label><select id="${id}">${eng.models.map(m => `<option value="${escapeHTML(m)}" title="${escapeHTML(m)}" ${m===state.form[key]?"selected":""}>${escapeHTML(checkpointInfo(m).label)}</option>`).join("")}</select><small id="${id}-file" class="checkpoint-file">Saved file: ${escapeHTML(state.form[key])}</small></div>`;
 }
 
 function renderSetup() {
@@ -894,7 +952,7 @@ function renderSetup() {
     </div></div>`;
   }
   body += tc;
-  body += `<div class="field"><label>Evaluation bar (Stockfish max)</label><div class="seg">
+  body += `<div class="field"><label>Position evaluation (Stockfish analysis)</label><div class="seg">
     <button class="${f.eval?"on":""}" onclick="setForm('eval',true)">On</button>
     <button class="${!f.eval?"on":""}" onclick="setForm('eval',false)">Off</button>
   </div></div>`;
@@ -1284,7 +1342,8 @@ function updateGameTelemetry(g) {
 }
 
 function playerBar(g, color) {
-  const name = g.players?.[color]?.name || (color === "white" ? "White" : "Black");
+  const player=g.players?.[color];
+  const name=player?.kind==="engine"?competitorName(player):player?.name||(color==="white"?"White":"Black");
   const clock = g.clocks?.[color] || 0;
   return `<div class="playerbar">
     <strong>${escapeHTML(name)}</strong>
@@ -1295,40 +1354,37 @@ function playerBar(g, color) {
 window.viewPly = (ply) => send({ type: "view_ply", ply });
 window.send = send;
 
+function modeLabel(mode){return {arena:"Engine arena",pass_and_play:"Pass and play",vs_engine:"Play vs computer"}[mode]||mode||"Chess game";}
+function resultLabel(result){return {"1-0":"White won","0-1":"Black won","1/2-1/2":"Draw","*":"Unfinished"}[result]||result||"Not recorded";}
 function renderHistory() {
-  const rows = (state.history || []).map((g) => `
-    <tr onclick="openReplay('${g.id}')">
-      <td>${(g.created_at||"").slice(0,19).replace("T"," ")}</td>
-      <td>${escapeHTML(g.white_name)} vs ${escapeHTML(g.black_name)}</td>
-      <td>${g.result || ""}</td>
-      <td>${g.end_reason || ""}</td>
-    </tr>`).join("");
-  app.innerHTML = nav() + `<div class="hist">
-    <h1>History</h1>
-    <table><thead><tr><th>When</th><th>Players</th><th>Result</th><th>Reason</th></tr></thead>
-    <tbody>${rows || "<tr><td colspan=4>No games yet</td></tr>"}</tbody></table>
-  </div>`;
+  const rows=(state.history||[]).map(g=>`<article class="history-card"><div class="history-card-main"><div class="eyebrow">${escapeHTML(modeLabel(g.mode))}</div><h2>${escapeHTML(gamePlayerName(g.white_name,g.white_engine))} <span class="quiet">vs</span> ${escapeHTML(gamePlayerName(g.black_name,g.black_engine))}</h2><p class="quiet">${escapeHTML((g.created_at||"").slice(0,19).replace("T"," "))} · ${escapeHTML(g.end_reason||"No recorded reason")}</p></div><div class="history-result"><strong>${escapeHTML(g.result||"—")}</strong><small>${escapeHTML(resultLabel(g.result))}</small></div><button class="ghost" data-history-id="${escapeHTML(g.id)}">Review PGN →</button></article>`).join("");
+  app.innerHTML=nav()+`<main class="research-shell history-shell">
+    <div class="catalog-heading"><div><div class="eyebrow">RESEARCH / GAME ARCHIVE</div><h1>Game history</h1><p>Review the latest saved games, results and complete PGN records. Benchmarks have their own separate run history.</p></div><button class="ghost" onclick="goHistory()">Refresh games</button></div>
+    <section class="benchmark-list"><div class="section-heading"><h2>Recent games</h2><span class="chip">${state.history.length} shown · up to 80</span></div><p class="err" role="status">${escapeHTML(state.historyError)}</p>${state.historyLoading?'<p class="quiet">Loading saved games…</p>':rows||'<p class="quiet">No saved games yet. Complete a game to see it here.</p>'}</section></main>`;
+  app.querySelectorAll("[data-history-id]").forEach(btn=>btn.onclick=()=>openReplay(btn.dataset.historyId));
 }
-
-window.openReplay = async (id) => {
-  const row = await api(`/api/games/${id}`);
-  state.replay = row;
-  state.view = "replay";
-  renderReplay();
+window.openReplay=async id=>{
+  if(state.view!=="history"&&state.view!=="home")return;
+  const origin=state.view,request=++state.historyRequest;state.historyError="";
+  try{
+    const row=await api("/api/games/"+encodeURIComponent(id));
+    if(state.view!==origin||request!==state.historyRequest)return;
+    state.replay=row;state.view="replay";renderReplay();
+  }catch(e){if(state.view===origin&&request===state.historyRequest){state.historyError=e.message;state.view="history";state.historyLoading=false;renderHistory();}}
 };
-
-function renderReplay() {
-  const row = state.replay;
-  app.innerHTML = nav() + `<div class="setup">
-    <h1>${escapeHTML(row.white_name)} vs ${escapeHTML(row.black_name)}</h1>
-    <p class="sub">${row.result || ""} — ${row.end_reason || ""}</p>
-    <pre style="white-space:pre-wrap;color:#ddd">${escapeHTML(row.pgn || "")}</pre>
-    <div class="row-btns">
-      <button class="ghost" id="copy-pgn">Copy PGN</button>
-      <button class="ghost" onclick="goHistory()">Back</button>
-    </div>
-  </div>`;
-  document.getElementById("copy-pgn").onclick = () => navigator.clipboard.writeText(row.pgn || "");
+function renderReplay(){
+  const row=state.replay;
+  app.innerHTML=nav()+`<main class="research-shell history-shell"><div class="catalog-heading"><div><div class="eyebrow">GAME RECORD / ${escapeHTML(modeLabel(row.mode))}</div><h1>${escapeHTML(gamePlayerName(row.white_name,row.white_engine))} vs ${escapeHTML(gamePlayerName(row.black_name,row.black_engine))}</h1><p>${escapeHTML(resultLabel(row.result))} · ${escapeHTML(row.end_reason||"No recorded reason")}</p></div><button class="ghost" onclick="goHistory()">Back to history</button></div><section class="benchmark-result"><div class="section-heading"><div><div class="eyebrow">PORTABLE GAME NOTATION</div><h2>Complete recorded PGN</h2></div><span class="chip">${escapeHTML(row.result||"—")}</span></div><pre class="history-pgn">${escapeHTML(row.pgn||"No PGN recorded")}</pre><div class="hero-actions"><button class="primary" id="copy-pgn" ${!row.pgn?"disabled":""}>Copy PGN</button><button class="ghost" id="download-pgn" ${!row.pgn?"disabled":""}>Download PGN</button></div><p class="quiet" id="history-copy-status" role="status"></p></section></main>`;
+  document.getElementById("copy-pgn").onclick=async()=>{
+    const status=document.getElementById("history-copy-status");
+    try{await navigator.clipboard.writeText(row.pgn||"");status.textContent="PGN copied.";}
+    catch{status.textContent="Clipboard access is unavailable. Download the PGN or select the text to copy it.";}
+  };
+  document.getElementById("download-pgn").onclick=()=>{
+    const blob=new Blob([row.pgn],{type:"application/x-chess-pgn"});
+    const url=URL.createObjectURL(blob),link=document.createElement("a");
+    link.href=url;link.download="chesslab-"+String(row.id).replace(/[^a-zA-Z0-9_-]/g,"_")+".pgn";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  };
 }
 
 
@@ -1412,7 +1468,7 @@ function renderStudio(){
   app.innerHTML=nav()+`<main class="research-shell studio-shell">
     <div class="studio-heading"><div><div class="eyebrow">CHESSLAB / BUILD STAGE</div><h1>Model Studio<span>.</span></h1><p>Shape a chess neural network visually. See every tensor, understand its size, and save an immutable design to develop later.</p></div><div class="studio-badge"><span>●</span> DESIGN MODE <small>Training disabled</small></div></div>
     <div class="studio-template-row">${state.studioTemplates.map((t,i)=>`<button class="studio-template ${t.channels===d.channels&&t.blocks===d.blocks?"picked":""}" onclick="studioTemplate(${i})"><small>TEMPLATE ${String(i+1).padStart(2,"0")}</small><strong>${escapeHTML(t.name)}</strong><span>${t.channels} channels · ${t.blocks} blocks</span></button>`).join("")}</div>
-    <div class="studio-metrics"><article><small>TRAINABLE PARAMETERS</small><strong id="studio-total">${a?a.total_parameters.toLocaleString():"—"}</strong><span>${delta==null?"Architecture estimate":(delta>=0?"+":"")+delta.toLocaleString()+" vs saved parent"}</span></article><article><small>FP32 PARAMETER STORAGE</small><strong>${a?a.weights_fp32_mib.toFixed(1)+" MiB":"—"}</strong><span>Excludes runtime and training memory</span></article><article><small>VALIDATION</small><strong class="studio-valid">${state.studioBusy?"Checking…":a?.valid?"Compatible":"Not validated"}</strong><span>Fixed board + policy/value encoding</span></article></div>
+    <div class="studio-metrics"><article><small>TRAINABLE PARAMETERS</small><strong id="studio-total">${a?a.total_parameters.toLocaleString():"—"}</strong><span>${delta==null?"Architecture estimate":(delta>=0?"+":"")+delta.toLocaleString()+" vs saved parent"}</span></article><article><small>32-BIT WEIGHT MEMORY</small><strong>${a?a.weights_fp32_mib.toFixed(1)+" MiB":"—"}</strong><span>Excludes runtime and training memory</span></article><article><small>VALIDATION</small><strong class="studio-valid">${state.studioBusy?"Checking…":a?.valid?"Compatible":"Not validated"}</strong><span>Fixed board + policy/value encoding</span></article></div>
     <div class="studio-workspace">
       <section class="studio-canvas"><div class="studio-panel-head"><div><div class="eyebrow">ARCHITECTURE GRAPH</div><h2>Network topology</h2></div><span class="studio-pill">NCHW · batch omitted</span></div>
         <div class="studio-flow">
@@ -1783,11 +1839,13 @@ function graphCard(n){
     <div class="graph-ports">${kind?.inputs!==0?`<button aria-label="Connect to ${n.id}" onclick="${state.graphConnect?`graphConnectTo('${state.graphConnect}','${n.id}')`:`graphSelect('${n.id}')`}" ${state.graphConnect===n.id?"disabled":""}>◀ IN</button>`:"<span></span>"}<button onclick="graphConnectFrom('${n.id}')" aria-label="Connect from ${n.id}" class="${state.graphConnect===n.id?"on":""}">OUT ●</button></div>
   </article>`;
 }
+const graphGroupLabel={Sources:"Model inputs",Spatial:"Board feature layers",Sequence:"Sequence and attention",Core:"Dense and shape layers",Activation:"Activation functions",Normalization:"Normalization",Connections:"Merge connections",Heads:"Model outputs"};
+const outputRoleLabel={custom:"Custom output",policy:"Move scores (policy)",value:"Position value (score)",wdl:"Win / draw / loss scores",material:"Material estimate",moves_left:"Estimated moves remaining",embedding:"Learned feature representation"};
 function renderGraphField(n,key,field){
   const value=n.params[key]??field.default;
   if(field.type==="dims")return `<div class="graph-field"><label>${escapeHTML(field.label)} (without batch)</label><div class="graph-dims">${value.map((v,i)=>`<input type="number" min="1" max="65536" value="${v}" aria-label="Dimension ${i+1}" onchange="graphDimension('${n.id}','${key}',${i},this.value)">`).join("")}</div><div class="graph-dim-actions"><button class="ghost" onclick="graphRank('${n.id}','${key}',-1)" ${value.length<=1?"disabled":""}>− axis</button><button class="ghost" onclick="graphRank('${n.id}','${key}',1)" ${value.length>=4?"disabled":""}>+ axis</button></div></div>`;
   if(field.type==="bool")return `<label class="graph-checkbox"><input type="checkbox" ${value?"checked":""} onchange="graphField('${n.id}','${key}',this.checked)">${escapeHTML(field.label)}</label>`;
-  if(field.type==="choice")return `<div class="graph-field"><label>${escapeHTML(field.label)}</label><select onchange="graphField('${n.id}','${key}',this.value)">${field.values.map(v=>`<option ${value===v?"selected":""}>${escapeHTML(v)}</option>`).join("")}</select></div>`;
+  if(field.type==="choice")return `<div class="graph-field"><label>${escapeHTML(field.label)}</label><select onchange="graphField('${n.id}','${key}',this.value)">${field.values.map(v=>`<option value="${escapeHTML(v)}" ${value===v?"selected":""}>${escapeHTML(key==="role"?outputRoleLabel[v]||v:v)}</option>`).join("")}</select></div>`;
   return `<div class="graph-field"><label for="param-${n.id}-${key}">${escapeHTML(field.label)}</label><input id="param-${n.id}-${key}" type="number" min="${field.min}" max="${field.max}" step="1" value="${value}" onchange="graphField('${n.id}','${key}',Number(this.value))"></div>`;
 }
 function renderGraph(){
@@ -1808,18 +1866,18 @@ function renderGraph(){
   const issueCount=a?.errors.length||0;
   const valid=a?.valid===true;
   app.innerHTML=nav()+`<main class="graph-shell studio-shell">
-    <div class="graph-header"><div><div class="eyebrow">MODEL STUDIO / OPEN ARCHITECTURE</div><h1>Build your own model<span>.</span></h1><p>Start blank or remix a research-inspired template. Add and connect layers, inspect tensor shapes, and version your design without code.</p></div><div class="graph-header-actions"><button class="ghost" onclick="goStudio()">Exact SONOX editor</button><button class="ghost" onclick="goTraining(true)">Training workflow</button><button class="primary" id="graph-save-top" onclick="graphSave()" ${state.graphBusy||state.graphSaving||!a?"disabled":""}>${state.graphSaving?"Saving…":valid?"Save design":"Save draft"}</button></div></div>
-    <div class="graph-templates"><div class="graph-field"><label for="graph-template">STARTING POINT</label><select id="graph-template"><option value="" disabled ${!state.graphTemplate?"selected":""}>Select a starting template (replaces graph)</option>${state.graphTemplates.map(t=>`<option value="${t.id}" ${t.id===state.graphTemplate?"selected":""}>${escapeHTML(t.title)}</option>`).join("")}</select></div><div><strong>${escapeHTML(selectedTemplate?.title||"Custom design")}</strong><p>${escapeHTML(selectedTemplate?.description||"Build any directed acyclic architecture supported by the available layer blocks.")} ${selectedTemplate?.source?`<a href="${selectedTemplate.source}" target="_blank" rel="noopener">Research source ↗</a>`:""}</p></div></div>
-    <div class="graph-status"><div><small>VALIDATION</small><strong class="${valid?"graph-valid-text":"graph-warning-text"}" id="graph-valid">${state.graphBusy?"Checking…":valid?"Valid graph":issueCount?issueCount+" issues":"Draft"}</strong></div><div><small>TRAINABLE PARAMS</small><strong id="graph-total">${valid?graphNum(a.total_parameters):"—"}</strong></div><div><small>FP32 WEIGHTS ONLY</small><strong>${valid?a.weights_fp32_mib.toFixed(1)+" MiB":"—"}</strong></div><div><small>LAYERS</small><strong>${spec.nodes.length}</strong></div></div>
+    <div class="graph-header"><div><div class="eyebrow">MODEL STUDIO / OPEN ARCHITECTURE</div><h1>Build your own model<span>.</span></h1><p>Start blank or remix a research-inspired template. Add and connect layers, inspect tensor shapes, and version your design without code.</p></div><div class="graph-header-actions"><button class="ghost" onclick="goStudio()">Configure SONOX network</button><button class="ghost" onclick="goTraining(true)">Training workflow</button><button class="primary" id="graph-save-top" onclick="graphSave()" ${state.graphBusy||state.graphSaving||!a?"disabled":""}>${state.graphSaving?"Saving…":valid?"Save design":"Save draft"}</button></div></div>
+    <div class="graph-templates"><div class="graph-field"><label for="graph-template">STARTING POINT</label><select id="graph-template"><option value="" disabled ${!state.graphTemplate?"selected":""}>Select a starting template (replaces graph)</option>${state.graphTemplates.map(t=>`<option value="${t.id}" ${t.id===state.graphTemplate?"selected":""}>${escapeHTML(t.title)}</option>`).join("")}</select></div><div><strong>${escapeHTML(selectedTemplate?.title||"Custom design")}</strong><p>${escapeHTML(selectedTemplate?.description||"Build a custom network by joining the available layer blocks.")} ${selectedTemplate?.source?`<a href="${selectedTemplate.source}" target="_blank" rel="noopener">Read architecture reference ↗</a>`:""}</p>${selectedTemplate?.technical_basis?`<small class="quiet">Technical background: ${escapeHTML(selectedTemplate.technical_basis)}</small>`:""}</div></div>
+    <div class="graph-status"><div><small>VALIDATION</small><strong class="${valid?"graph-valid-text":"graph-warning-text"}" id="graph-valid">${state.graphBusy?"Checking…":valid?"Valid graph":issueCount?issueCount+" issues":"Draft"}</strong></div><div><small>TRAINABLE PARAMETERS</small><strong id="graph-total">${valid?graphNum(a.total_parameters):"—"}</strong></div><div><small>32-BIT WEIGHT MEMORY</small><strong>${valid?a.weights_fp32_mib.toFixed(1)+" MiB":"—"}</strong></div><div><small>LAYERS</small><strong>${spec.nodes.length}</strong></div></div>
     <div class="graph-workspace">
-    <aside class="graph-palette"><h2>Layer library</h2><p>Choose a layer. It branches from the selected node, or starts unconnected.</p><label for="graph-add-kind">Add layer</label><select id="graph-add-kind">${groups.map(g=>`<optgroup label="${escapeHTML(g)}">${Object.entries(ops).filter(([k,o])=>o.group===g).map(([k,o])=>`<option value="${k}">${escapeHTML(o.label)}</option>`).join("")}</optgroup>`).join("")}</select><button class="primary" onclick="graphAdd(document.getElementById('graph-add-kind').value)">+ Add layer</button><div class="graph-library-list">${groups.map(g=>`<details ${g==="Sources"||g==="Core"?"open":""}><summary>${escapeHTML(g)}</summary>${Object.entries(ops).filter(([k,o])=>o.group===g).map(([k,o])=>`<button draggable="true" data-add-kind="${k}" onclick="graphAdd('${k}')">＋ ${escapeHTML(o.label)}</button>`).join("")}</details>`).join("")}</div></aside>
+    <aside class="graph-palette"><h2>Layer library</h2><p>Choose a layer. It branches from the selected node, or starts unconnected.</p><label for="graph-add-kind">Add layer</label><select id="graph-add-kind">${groups.map(g=>`<optgroup label="${escapeHTML(graphGroupLabel[g]||g)}">${Object.entries(ops).filter(([k,o])=>o.group===g).map(([k,o])=>`<option value="${k}">${escapeHTML(o.label)}</option>`).join("")}</optgroup>`).join("")}</select><button class="primary" onclick="graphAdd(document.getElementById('graph-add-kind').value)">+ Add layer</button><div class="graph-library-list">${groups.map(g=>`<details ${g==="Sources"||g==="Core"?"open":""}><summary>${escapeHTML(graphGroupLabel[g]||g)}</summary>${Object.entries(ops).filter(([k,o])=>o.group===g).map(([k,o])=>`<button draggable="true" data-add-kind="${k}" onclick="graphAdd('${k}')">＋ ${escapeHTML(o.label)}</button>`).join("")}</details>`).join("")}</div></aside>
     <section class="graph-center"><div class="graph-panel-head"><div><div class="eyebrow">ARCHITECTURE CANVAS</div><h2>${escapeHTML(spec.name)}</h2></div><div class="graph-layout-controls"><button class="ghost" id="graph-undo" onclick="graphUndo()" aria-keyshortcuts="Control+Z Meta+Z">↶ Undo</button><button class="ghost" id="graph-redo" onclick="graphRedo()" aria-keyshortcuts="Control+Shift+Z Control+Y Meta+Shift+Z">↷ Redo</button><span class="studio-pill">${manual?"Free layout":"Auto layout"}</span><button class="ghost" onclick="graphAutoLayout()" ${!manual?"disabled":""}>Auto arrange</button></div></div>
     <div class="graph-edit-history"><span class="eyebrow">EDIT HISTORY</span><span id="graph-history-message" role="status">${escapeHTML(graphHistoryMessage)}</span><small>Up to 50 edits · saved revisions stay unchanged</small></div>
     <div class="graph-connect-note">${source?`<strong>Connecting from ${escapeHTML(source.label||ops[source.kind]?.label||source.id)}.</strong> Click another layer’s IN port. Single-input connections replace the current input. <button class="ghost" onclick="graphConnectFrom('${source.id}')">Cancel</button>`:"Drag a layer by its Move handle to position it. Click OUT then another layer’s IN to wire them together. Luminous paths trace the selected layer, not running training."}</div>
     <div class="graph-navigation"><div class="graph-nav-actions"><div class="eyebrow">CANVAS NAVIGATION</div><div class="graph-zoom-controls"><button class="ghost" onclick="graphZoom(-.15)" aria-label="Zoom out">-</button><output id="graph-zoom-label">${Math.round(state.graphViewportZoom*100)}%</output><button class="ghost" onclick="graphZoom(.15)" aria-label="Zoom in">+</button><button class="ghost" onclick="graphFit()">Fit</button><button class="ghost" onclick="graphZoomReset()">100%</button></div><label for="graph-find-layer">Jump to layer</label><select id="graph-find-layer" onchange="graphFocusLayer(this.value)"><option value="">Choose layer</option>${spec.nodes.map((node,i)=>`<option value="${node.id}" ${node.id===state.graphSelected?"selected":""}>${i+1}. ${escapeHTML(node.label||ops[node.kind]?.label||node.kind)}</option>`).join("")}</select></div><div class="graph-map-panel"><small>OVERVIEW</small><svg id="graph-minimap" tabindex="0" role="group" aria-label="Architecture minimap, click or use arrow keys to navigate" preserveAspectRatio="xMidYMid meet"></svg><small>Click map to navigate</small></div></div>
     <div class="graph-viewport" tabindex="0" aria-label="Scrollable architecture canvas"><div class="graph-canvas ${manual?"graph-manual":""}" id="graph-canvas" data-min-width="${manualW}" style="zoom:${state.graphViewportZoom};${manual?`min-height:${manualH}px`:""}"><svg id="graph-edges" aria-hidden="true"></svg>${manual?spec.nodes.map(graphCard).join(""):rows.size?Array.from(rows.entries()).sort((x,y)=>x[0]-y[0]).map(([depth,list])=>`<div class="graph-row">${list.map(graphCard).join("")}</div>`).join(""):`<div class="graph-empty"><h3>Your canvas is empty.</h3><p>Add an input tensor, then build the architecture one block at a time.</p><button class="primary" onclick="graphAdd('input')">+ Add input</button></div>`}</div></div>
     ${a?.errors.length?`<details class="graph-errors" open><summary>${a.errors.length} validation message(s)</summary><ul>${a.errors.slice(0,20).map(e=>`<li>${e.node?escapeHTML(graphNode(e.node)?.label||ops[graphNode(e.node)?.kind]?.label||e.node)+": ":""}${escapeHTML(e.message)}</li>`).join("")}</ul></details>`:""}
-    <p class="graph-foot">Shape inference is static and excludes batch; supported operators are declarative. No weights are created. A chess encoder, training and engine adapter are separate steps.</p>
+    <p class="graph-foot">Shape inference is static and excludes batch; supported operators are declarative. No weights are created. A board encoder converts a chess position into the input numbers. Training and connecting a playable engine are separate steps.</p>
     </section>
     <aside class="graph-inspector"><div class="graph-panel-head"><div><div class="eyebrow">INSPECTOR</div><h2>Configure</h2></div></div>
       <label class="graph-label" for="graph-name">Design name</label><input id="graph-name" type="text" maxlength="80" value="${escapeHTML(spec.name)}">
@@ -1989,10 +2047,11 @@ window.notebookWorkflow=async()=>{
     renderTraining();
   }catch(e){state.trainingError="Managed workflow cannot be imported: "+e.message;renderTraining();}
 };
+const trainingChoiceLabel={adamw:"AdamW (adaptive learning rates)",sgd:"SGD (stochastic gradient descent)"};
 function trainingField(stage,key,field){
   const value=stage.params[key]??field.default;
   const handler=`trainingSetting('${stage.id}','${key}',`;
-  if(field.type==="select")return `<div class="graph-field"><label for="train-${key}">${escapeHTML(field.label)}</label><select id="train-${key}" onchange="${handler}this.value)">${field.options.map(o=>`<option ${value===o?"selected":""}>${escapeHTML(o)}</option>`).join("")}</select></div>`;
+  if(field.type==="select")return `<div class="graph-field"><label for="train-${key}">${escapeHTML(field.label)}</label><select id="train-${key}" onchange="${handler}this.value)">${field.options.map(o=>`<option value="${escapeHTML(o)}" ${value===o?"selected":""}>${escapeHTML(trainingChoiceLabel[o]||o)}</option>`).join("")}</select></div>`;
   const numeric=field.type==="number";
   return `<div class="graph-field"><label for="train-${key}">${escapeHTML(field.label)}</label><input id="train-${key}" type="${numeric?"number":"text"}" ${numeric?`min="${field.min}" max="${field.max}" step="${field.step}"`:`maxlength="${field.max}"`} value="${escapeHTML(value)}" onchange="${handler}${numeric?"Number(this.value)":"this.value"})"></div>`;
 }
@@ -2015,9 +2074,9 @@ function renderTraining(){
   app.innerHTML=nav()+`<main class="graph-shell studio-shell training-shell"><div class="graph-header"><div><div class="eyebrow">CHESSLAB / STAGE THREE · TRAINING DESIGN</div><h1>Design the learning journey<span>.</span></h1><p>Compose your training strategy visually, then export a portable Jupyter notebook to run yourself. ChessLab never starts training here.</p></div><span class="studio-badge"><span>●</span> EXPORT ONLY <small>No training running</small></span></div>
   <div class="training-tabs"><button class="${state.trainingTab==="workflow"?"active":""}" onclick="trainingTab('workflow')">Training workflow</button><button class="${state.trainingTab==="notebook"?"active":""}" onclick="trainingTab('notebook')">Import / edit notebook</button></div>
   ${state.trainingTab==="notebook"?renderTrainingNotebook():`
-  <section class="training-setup"><div class="graph-field"><label>Workflow name</label><input type="text" maxlength="80" value="${escapeHTML(s.name)}" onchange="trainingGlobal('name',this.value)"></div><div class="graph-field"><label>Starting workflow</label><select id="training-preset" onchange="trainingPreset(this.value)"><option value="" selected disabled>Choose a preset</option>${catalog.presets.map(p=>`<option value="${p.id}">${escapeHTML(p.label)}</option>`).join("")}</select></div><div class="graph-field"><label>Architecture</label><select id="training-architecture" onchange="trainingArchitecture(this.value)"><option value="sonox" ${arch.kind==="sonox"?"selected":""}>Exact SONOX architecture</option>${arch.kind==="graph"?`<option value="embedded" selected>${escapeHTML(arch.graph?.name||"Current graph")}</option>`:""}${catalog.graph_designs.filter(g=>g.status==="validated").map(g=>`<option value="${g.id}">${escapeHTML(g.graph.name)} · rev ${g.revision}</option>`).join("")}</select></div>
+  <section class="training-setup"><div class="graph-field"><label>Workflow name</label><input type="text" maxlength="80" value="${escapeHTML(s.name)}" onchange="trainingGlobal('name',this.value)"></div><div class="graph-field"><label>Starting workflow</label><select id="training-preset" onchange="trainingPreset(this.value)"><option value="" selected disabled>Choose a preset</option>${catalog.presets.map(p=>`<option value="${p.id}">${escapeHTML(p.label)}</option>`).join("")}</select></div><div class="graph-field"><label>Architecture</label><select id="training-architecture" onchange="trainingArchitecture(this.value)"><option value="sonox" ${arch.kind==="sonox"?"selected":""}>SONOX network (fixed design)</option>${arch.kind==="graph"?`<option value="embedded" selected>${escapeHTML(arch.graph?.name||"Current graph")}</option>`:""}${catalog.graph_designs.filter(g=>g.status==="validated").map(g=>`<option value="${g.id}">${escapeHTML(g.graph.name)} · rev ${g.revision}</option>`).join("")}</select></div>
     ${arch.kind==="sonox"?`<div class="graph-field"><label>Channels (multiple of 16)</label><input type="number" min="16" max="256" step="16" value="${arch.channels}" onchange="trainingArchField('channels',Number(this.value))"></div><div class="graph-field"><label>Residual blocks</label><input type="number" min="0" max="24" value="${arch.blocks}" onchange="trainingArchField('blocks',Number(this.value))"></div>`:`<div class="training-note"><strong>Custom graph selected</strong><p>Training export currently requires one 19 × 8 × 8 input, 4,672 raw policy logits and an optional scalar value head (required for MCTS). Other valid architecture designs stay available in Studio.</p></div>`}
-    <div class="graph-field"><label>Device in your notebook</label><select onchange="trainingGlobal('device',this.value)">${["auto","cpu","cuda"].map(v=>`<option ${s.device===v?"selected":""}>${v}</option>`).join("")}</select></div><div class="graph-field"><label>Random seed</label><input type="number" min="0" max="2147483647" value="${s.seed}" onchange="trainingGlobal('seed',Number(this.value))"></div><div class="graph-field"><label>Checkpoint path (optional; on your training machine)</label><input type="text" maxlength="300" value="${escapeHTML(s.start_checkpoint)}" onchange="trainingGlobal('start_checkpoint',this.value)"></div><div class="graph-field"><label>Output directory on your training machine</label><input type="text" maxlength="300" value="${escapeHTML(s.output_dir)}" onchange="trainingGlobal('output_dir',this.value)"></div>
+    <div class="graph-field"><label>Device in your notebook</label><select onchange="trainingGlobal('device',this.value)">${["auto","cpu","cuda"].map(v=>`<option value="${v}" ${s.device===v?"selected":""}>${{auto:"Automatic (GPU if available)",cpu:"CPU",cuda:"NVIDIA GPU (CUDA)"}[v]}</option>`).join("")}</select></div><div class="graph-field"><label>Random seed</label><input type="number" min="0" max="2147483647" value="${s.seed}" onchange="trainingGlobal('seed',Number(this.value))"></div><div class="graph-field"><label>Checkpoint path (optional; on your training machine)</label><input type="text" maxlength="300" value="${escapeHTML(s.start_checkpoint)}" onchange="trainingGlobal('start_checkpoint',this.value)"></div><div class="graph-field"><label>Output directory on your training machine</label><input type="text" maxlength="300" value="${escapeHTML(s.output_dir)}" onchange="trainingGlobal('output_dir',this.value)"></div>
   </section>
   <div class="training-workspace"><aside class="training-palette"><div class="eyebrow">STAGE LIBRARY</div><h2>Add learning stages</h2>${Object.entries(catalog.stages).map(([k,t])=>`<button class="training-add" draggable="true" data-training-kind="${k}" onclick="trainingAdd('${k}')"><strong>＋ ${escapeHTML(t.label)}</strong><small>${escapeHTML(t.description)}</small></button>`).join("")}<p class="graph-foot">Arrange stages in the order they should run. Initialization and final checkpoint are included in the export.</p></aside>
     <section class="training-flow"><div class="graph-panel-head"><div><div class="eyebrow">EDITABLE TRAINING FLOW</div><h2>Pipeline</h2></div><span class="studio-pill">${s.stages.length} stages</span></div><div class="training-stage locked"><div class="training-stage-main"><small>START / INITIALIZATION</small><strong>${s.start_checkpoint?"Load trusted local checkpoint":"Initialize random model"}</strong><span>${arch.kind==="sonox"?"SONOX-compatible network":escapeHTML(arch.graph?.name||"Custom graph")}</span></div></div>

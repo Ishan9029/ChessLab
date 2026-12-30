@@ -34,10 +34,10 @@ COMMON={"epochs":num("Epochs",1,1,100),"batch_size":num("Batch size",64,1,2048),
         "weight_decay":num("Weight decay",0.0001,0,1,0.0001),
         "optimizer":select("Optimizer","adamw",["adamw","sgd"])}
 STAGES={
- "supervised":stage("Supervised learning","Use human PGN moves and game outcomes, split by complete games.",{"pgn_path":string("Local decompressed PGN","lichess.pgn"),"max_positions":num("Position cap",10000,10,200000),"validation_percent":num("Held-out games (%)",15,0,50),**COMMON}),
- "selfplay":stage("Self-play reinforcement learning","MCTS visit-count policies and finished game outcomes. Ply-capped games excluded.",
- {"iterations":num("Iterations",1,1,1000),"games_per_iteration":num("Games / iteration",4,1,5000),"simulations":num("MCTS simulations / move",32,1,4096),"cpuct":num("PUCT exploration",1.5,0.1,10,0.1),"root_noise":num("Root noise fraction",0.25,0,1,0.05),"max_plies":num("Max plies / game",200,20,600),"temperature_plies":num("Sampling plies",40,0,600),"replay_capacity":num("Replay position capacity",10000,10,200000),**COMMON}),
- "evaluate":stage("Held-out evaluation","Top-1 policy accuracy and value MSE on previously held-out games; not Elo.",{"batch_size":num("Batch size",64,1,2048)}),
+ "supervised":stage("Supervised learning","Learn from recorded chess moves and game outcomes. Keep complete games separate for training and validation.",{"pgn_path":string("Local chess-game file (.pgn)","lichess.pgn"),"max_positions":num("Maximum training positions",10000,10,200000),"validation_percent":num("Validation games (%)",15,0,50),**COMMON}),
+ "selfplay":stage("Self-play reinforcement learning","Play games against the model itself using Monte Carlo tree search (MCTS). Learn from search choices and finished outcomes; exclude games stopped by the move limit.",
+ {"iterations":num("Iterations",1,1,1000),"games_per_iteration":num("Games / iteration",4,1,5000),"simulations":num("Tree-search simulations per move (MCTS)",32,1,4096),"cpuct":num("Search exploration (cPUCT)",1.5,0.1,10,0.1),"root_noise":num("Exploration noise at first search step",0.25,0,1,0.05),"max_plies":num("Game limit (half-moves)",200,20,600),"temperature_plies":num("Exploration duration (half-moves)",40,0,600),"replay_capacity":num("Replay position capacity",10000,10,200000),**COMMON}),
+ "evaluate":stage("Held-out evaluation","Measure correct move predictions and position-value error on previously held-out games. Not a chess rating.",{"batch_size":num("Batch size",64,1,2048)}),
  "checkpoint":stage("Save checkpoint","Save model, workflow and recorded metrics in a unique run directory.",{"label":string("Checkpoint label","checkpoint",60)}),
 }
 
@@ -77,9 +77,9 @@ def preset(kinds,name):
 
 
 PRESETS=[
- {"id":"mixed","label":"Lichess → self-play","description":"Supervised learning, held-out evaluation, self-play and checkpoints.", "workflow":preset(["supervised","evaluate","checkpoint","selfplay","checkpoint"],"Supervised then self-play")},
- {"id":"zero","label":"From zero → self-play","description":"Random initialization and MCTS self-play, without human data.", "workflow":preset(["selfplay","checkpoint"],"Self-play from zero")},
- {"id":"supervised","label":"Supervised only","description":"Learn on PGN games, hold out games for evaluation, save weights.", "workflow":preset(["supervised","evaluate","checkpoint"],"Supervised experiment")},
+ {"id":"mixed","label":"Human games, then self-play","description":"Supervised learning, held-out evaluation, self-play and checkpoints.", "workflow":preset(["supervised","evaluate","checkpoint","selfplay","checkpoint"],"Supervised then self-play")},
+ {"id":"zero","label":"Self-play from scratch","description":"Random initialization and MCTS self-play, without human data.", "workflow":preset(["selfplay","checkpoint"],"Self-play from zero")},
+ {"id":"supervised","label":"Learn from recorded games only","description":"Learn on PGN games, hold out games for evaluation, save weights.", "workflow":preset(["supervised","evaluate","checkpoint"],"Supervised experiment")},
 ]
 
 
