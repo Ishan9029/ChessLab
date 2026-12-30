@@ -135,5 +135,6 @@ Training new models, public arbitrary-binary execution, publishing private weigh
 - [x] Bounded local PGN inspection, eligibility and duplicate review, reproducible whole-game split, clean PGN exports and inspection report; integrated with the reference notebook's split convention.
 - [x] Explicit prepared-data link to a supervised stage, editable local path, separate data seed and exact input preflight in generated notebooks.
 - [x] Public Hugging Face dataset link/API preview, configurable PGN/moves column mapping and bounded streaming in an exported notebook without a full local dataset download.
-- [ ] Direct public HTTPS PGN/gzip/zstandard/ZIP links with bounded remote reading, compressed Lichess archives, incremental progress and cancel, dataset version catalog and stronger cross-split position leakage diagnostics. Keep provenance and licensing explicit.
+- [x] Direct public HTTPS PGN/gzip/Zstandard/ZIP links, bounded sequential reads and ZIP partial-file access in notebook; optional no-training source probe.
+- [ ] Streaming full-data batch training (rather than bounded encoded position buffering), secure private dataset credentials, full-dataset profiling, incremental progress and cancel, dataset version catalog and stronger cross-split position leakage diagnostics. Keep provenance and licensing explicit.
 - Acceptance: import a controlled game sample, explain exact exclusions, export actual legal PGN and reproduce its split in a generated notebook without starting training.

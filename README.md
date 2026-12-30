@@ -2,15 +2,15 @@
 
 **Chess AI research and development platform**
 
-[![Version 4.2](https://img.shields.io/badge/release-v4.2-396e53)](https://github.com/Ishan9029/ChessLab/tree/v4.2)
+[![Version 4.3](https://img.shields.io/badge/release-v4.3-396e53)](https://github.com/Ishan9029/ChessLab/tree/v4.3)
 
 ChessLab brings chess play, engine comparison and research tools into one browser-based workspace. Its architecture evolved from an engine arena into a model-design and evaluation platform.
 
-## Version 4.2
+## Version 4.3
 
-Public Hugging Face data sources: bounded real API preview, column mapping and streamed notebook input.
+Direct public PGN and compressed archive links: bounded notebook streaming, ZIP range access and optional no-training source probe.
 
-The original release is preserved in the immutable [v4.2 tag](https://github.com/Ishan9029/ChessLab/tree/v4.2). This publication commit carries that local application source with improved setup documentation and source-control exclusions. These historical releases were tested locally when developed; the free hosted service intentionally remains on the previously verified release until 5.0 is ready.
+The original release is preserved in the immutable [v4.3 tag](https://github.com/Ishan9029/ChessLab/tree/v4.3). This publication commit carries that local application source with improved setup documentation and source-control exclusions. These historical releases were tested locally when developed; the free hosted service intentionally remains on the previously verified release until 5.0 is ready.
 
 ## Run locally
 
@@ -70,5 +70,6 @@ node --test tests/test_frontend.cjs
 | [4.0](https://github.com/Ishan9029/ChessLab/tree/v4.0) | Dataset preparation stage: inspect local PGN samples, filter, exclude duplicates, reproducible split and export |
 | [4.1](https://github.com/Ishan9029/ChessLab/tree/v4.1) | Link prepared data to supervised workflows; notebook verifies exact dataset and recorded split before training |
 | [4.2](https://github.com/Ishan9029/ChessLab/tree/v4.2) | Public Hugging Face data sources: bounded real API preview, column mapping and streamed notebook input |
+| [4.3](https://github.com/Ishan9029/ChessLab/tree/v4.3) | Direct public PGN and compressed archive links: bounded notebook streaming, ZIP range access and optional no-training source probe |
 
 **Project: Ishan Ahmad.** Third-party assets and engines retain their respective licenses. No additional license is granted by this README.

@@ -62,12 +62,10 @@ class HubGameVisitor(chess.pgn.GameBuilder):
     def result(self):return self.game,self.results,self.header_results,self.too_long,self.trailing
 
 
-def hub_eligible_game(pgn_text,source):
-    """One complete standard game; no null moves or silently contradictory result."""
-    stream=io.StringIO(pgn_text)
+def validate_streamed_game(parsed,source):
+    """A single parsed standard game with legal moves and consistent declared result."""
     try:
-        parsed=chess.pgn.read_game(stream,Visitor=HubGameVisitor)
-        if not parsed or stream.read().strip():return None
+        if not parsed:return None
         game,results,headers,long,trailing=parsed
         if game.errors or long or trailing or len(results)!=1 or results[0] not in HUB_RESULTS:return None
         result=results[0]
@@ -88,6 +86,15 @@ def hub_eligible_game(pgn_text,source):
         return moves,result
     except (ValueError,AssertionError,OverflowError):return None
 
+
+def hub_eligible_game(pgn_text,source):
+    """One complete game per API row; reject additional concatenated games."""
+    stream=io.StringIO(pgn_text)
+    try:
+        parsed=chess.pgn.read_game(stream,Visitor=HubGameVisitor)
+        if not parsed or stream.read().strip():return None
+        return validate_streamed_game(parsed,source)
+    except (ValueError,AssertionError,OverflowError):return None
 
 def iter_hub_rows(source,loader=None):
     """Use the supported library's streaming mode; no full dataset download request."""
@@ -116,19 +123,21 @@ def iter_hub_rows(source,loader=None):
     yield from islice(rows,source["max_rows"])
 
 
-def hub_pgn_samples(source,limit,loader=None):
-    """Bounded in-memory encoded positions from a public streamed Hub dataset."""
-    train=[];valid=[];seen={}
+def iter_hub_eligible_games(source,loader=None):
     for row in iter_hub_rows(source,loader):
         pgn=hub_row_pgn(row,source)
         if pgn is None:continue
         parsed=hub_eligible_game(pgn,source)
-        if parsed is None:continue
-        moves,result=parsed
+        if parsed is not None:yield parsed
+
+
+def encode_streamed_games(games,source,limit):
+    """Bound encoded positions; deterministic game grouping across direct and Hub streams."""
+    train=[];valid=[];seen={}
+    for moves,result in games:
         key=hashlib.sha256(" ".join(m.uci() for m in moves).encode()).hexdigest()
         if key in seen:
             if seen[key]!=result:
-                # Fail closed on discordant labels instead of using an ambiguous game.
                 raise ValueError("Identical streamed move sequence has conflicting outcomes. Inspect and clean the source before training.")
             continue
         seen[key]=result
@@ -142,7 +151,14 @@ def hub_pgn_samples(source,limit,loader=None):
             board.push(move)
             if len(train)+len(valid)>=limit:break
         if len(train)+len(valid)>=limit:break
-    if not train:raise ValueError("Stream returned no eligible training positions. Review the column mapping, filters and row limit.")
+    if not train:raise ValueError("Stream returned no eligible training positions. Review the source, filters and input limit.")
     if source["validation_percent"] and not valid:
-        raise ValueError("Stream returned no validation positions. Increase the row/position limits or adjust the split.")
+        raise ValueError("Stream returned no validation positions. Increase the game/row and position limits or adjust the split.")
     return train,valid
+
+
+def hub_pgn_samples(source,limit,loader=None):
+    """Bounded in-memory encoded positions from a public streamed Hub dataset."""
+    games=iter_hub_eligible_games(source,loader)
+    try:return encode_streamed_games(games,source,limit)
+    finally:games.close()

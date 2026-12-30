@@ -27,6 +27,7 @@ Versions identify **usable, locally verified milestones**. Minor releases (1.1 â
 | 4.0 | v4.0 | Dataset preparation stage: inspect local PGN samples, filter, exclude duplicates, reproducible split and export |
 | 4.1 | v4.1 | Link prepared data to supervised workflows; notebook verifies exact dataset and recorded split before training |
 | 4.2 | v4.2 | Public Hugging Face data sources: bounded real API preview, column mapping and streamed notebook input |
+| 4.3 | v4.3 | Direct public PGN and compressed archive links: bounded notebook streaming, ZIP range access and optional no-training source probe |
 
 For implementation rationale, test evidence and limitations see [Development journal](docs/DEVELOPMENT_JOURNAL.md). For components, data flow and how to contribute safely see [Architecture and contributor guide](docs/ARCHITECTURE.md).
 
