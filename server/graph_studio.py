@@ -80,12 +80,19 @@ class Node(BaseModel):
     params: dict[str,int|bool|str|list[int]]=Field(default_factory=dict,max_length=12)
 
 
+class Point(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    x: int=Field(ge=0,le=20000,strict=True)
+    y: int=Field(ge=0,le=20000,strict=True)
+
+
 class Graph(BaseModel):
     model_config=ConfigDict(extra="forbid",str_strip_whitespace=True)
     name: str=Field(min_length=1,max_length=80)
     schema_version: Literal[1]=1
     family: Literal["freeform-graph-v1"]="freeform-graph-v1"
     nodes: list[Node]=Field(max_length=100)
+    layout: dict[str,Point]=Field(default_factory=dict,max_length=100)
     parent_id: UUID|None=None
 
 

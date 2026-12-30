@@ -147,7 +147,7 @@ function render() {
 
 function nav() {
   return `<header class="topbar research-nav">
-    <button class="brand research-brand" onclick="goHome()" aria-label="ChessLab home"><span class="brand-mark">CL</span> Chess<span>Lab</span> <small class="version-tag">v2.2</small></button>
+    <button class="brand research-brand" onclick="goHome()" aria-label="ChessLab home"><span class="brand-mark">CL</span> Chess<span>Lab</span> <small class="version-tag">v2.3</small></button>
     <nav aria-label="Main navigation">
       <button class="ghost" onclick="goHome()">Overview</button>
       <button class="ghost" onclick="goCatalog()">Models</button>
@@ -1239,11 +1239,13 @@ window.graphAdd=kind=>{
   const id="n"+Date.now().toString(36)+"_"+(++graphCounter);
   const inputs=definition.inputs!==0&&source?[source.id]:[];
   state.graphSpec.nodes.push({id,kind,label:"",inputs,params:graphDefaults(kind)});
+  if(Object.keys(state.graphSpec.layout||{}).length){const points=Object.values(state.graphSpec.layout);state.graphSpec.layout[id]={x:source&&state.graphSpec.layout[source.id]?state.graphSpec.layout[source.id].x:24,y:Math.min(19800,Math.max(0,...points.map(p=>p.y))+185)};}
   state.graphSelected=id;state.graphConnect=null;graphChanged();
 };
 window.graphRemove=id=>{
   if(state.graphSaving)return;
   state.graphSpec.nodes=state.graphSpec.nodes.filter(n=>n.id!==id);
+  if(state.graphSpec.layout)delete state.graphSpec.layout[id];
   for(const n of state.graphSpec.nodes)n.inputs=n.inputs.filter(x=>x!==id);
   state.graphSelected=state.graphSpec.nodes[0]?.id||null;state.graphConnect=null;graphChanged();
 };
@@ -1302,6 +1304,59 @@ window.graphSave=async()=>{
   state.graphSaving=false;if(state.view==="graph")renderGraph();
 };
 function graphNum(value){return value==null?"—":value.toLocaleString();}
+window.graphAutoLayout=()=>{
+  if(state.graphSaving)return;
+  state.graphSpec.layout={};state.graphSaved=null;renderGraph();
+};
+function graphPositions(canvas){
+  const base=canvas.getBoundingClientRect(),result={};
+  for(const card of canvas.querySelectorAll("[data-graph-node]")){
+    const r=card.getBoundingClientRect();result[card.dataset.graphNode]={x:Math.max(0,Math.round(r.left-base.left-canvas.clientLeft)),y:Math.max(0,Math.round(r.top-base.top-canvas.clientTop))};
+  }
+  return result;
+}
+function bindGraphMovement(canvas){
+  let drag=null;
+  const clamp=(v)=>Math.max(0,Math.min(19800,Math.round(v)));
+  canvas.addEventListener("pointerdown",ev=>{
+    const handle=ev.target.closest(".graph-move-handle");
+    if(!handle||ev.button!==0||!ev.isPrimary||state.graphSaving)return;
+    const card=handle.closest("[data-graph-node]"),base=canvas.getBoundingClientRect();
+    drag={card,handle,id:card.dataset.graphNode,pointer:ev.pointerId,x:ev.clientX,y:ev.clientY,baseLeft:base.left,baseTop:base.top,positions:graphPositions(canvas),dx:0,dy:0};
+    try{handle.setPointerCapture(ev.pointerId);}catch{}
+  });
+  canvas.addEventListener("pointermove",ev=>{
+    if(!drag||drag.pointer!==ev.pointerId)return;
+    const base=canvas.getBoundingClientRect(),p=drag.positions[drag.id];
+    drag.dx=clamp(p.x+ev.clientX-drag.x+drag.baseLeft-base.left)-p.x;
+    drag.dy=clamp(p.y+ev.clientY-drag.y+drag.baseTop-base.top)-p.y;
+    drag.card.classList.add("graph-moving");
+    drag.card.style.transform=`translate(${drag.dx}px,${drag.dy}px)`;
+    graphDrawEdges();
+    if(ev.cancelable)ev.preventDefault();
+  });
+  const finish=(ev,cancel)=>{
+    if(!drag||drag.pointer!==ev.pointerId)return;
+    const data=drag;drag=null;
+    data.card.style.transform="";data.card.classList.remove("graph-moving");
+    if(!cancel&&(Math.abs(data.dx)+Math.abs(data.dy)>=5)){
+      data.positions[data.id]={x:clamp(data.positions[data.id].x+data.dx),y:clamp(data.positions[data.id].y+data.dy)};
+      state.graphSpec.layout=data.positions;state.graphSaved=null;state.graphSelected=data.id;renderGraph();
+    }else graphDrawEdges();
+  };
+  canvas.addEventListener("pointerup",ev=>finish(ev,false));
+  canvas.addEventListener("pointercancel",ev=>finish(ev,true));
+  canvas.addEventListener("keydown",ev=>{
+    const handle=ev.target.closest(".graph-move-handle");
+    if(!handle||!["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(ev.key)||state.graphSaving)return;
+    ev.preventDefault();const id=handle.closest("[data-graph-node]").dataset.graphNode;
+    const layout=graphPositions(canvas),pos=layout[id], step=ev.shiftKey?60:20;
+    if(ev.key==="ArrowUp")pos.y=clamp(pos.y-step);if(ev.key==="ArrowDown")pos.y=clamp(pos.y+step);
+    if(ev.key==="ArrowLeft")pos.x=clamp(pos.x-step);if(ev.key==="ArrowRight")pos.x=clamp(pos.x+step);
+    state.graphSpec.layout=layout;state.graphSelected=id;state.graphSaved=null;renderGraph();
+    document.querySelector('[data-graph-node="'+id+'"] .graph-move-handle')?.focus({preventScroll:true});
+  });
+}
 function graphDrawEdges(){
   const canvas=document.querySelector(".graph-canvas"),svg=document.getElementById("graph-edges");
   if(!canvas||!svg||!state.graphSpec)return;
@@ -1327,7 +1382,9 @@ function graphDepth(node,visit=new Set(),memo=new Map()){
 function graphCard(n){
   const data=state.graphAnalysis?.nodes[n.id],kind=state.graphOps[n.kind],selected=n.id===state.graphSelected;
   const issues=state.graphAnalysis?.errors.filter(e=>e.node===n.id)||[];
-  return `<article class="graph-card ${selected?"graph-selected":""} ${issues.length?"graph-invalid":""} ${state.graphConnect===n.id?"graph-source":""}" data-graph-node="${n.id}">
+  const point=state.graphSpec.layout?.[n.id];
+  return `<article class="graph-card ${selected?"graph-selected":""} ${issues.length?"graph-invalid":""} ${state.graphConnect===n.id?"graph-source":""}" data-graph-node="${n.id}" ${point?`style="left:${point.x}px;top:${point.y}px"`:""}>
+    <button class="graph-move-handle" title="Drag to move layer. Arrow keys move by 20 pixels." aria-label="Move ${escapeHTML(n.label||kind?.label||n.id)}">⠿ Move</button>
     <button class="graph-card-main" onclick="graphSelect('${n.id}')"><small>${escapeHTML(kind?.group||"Unknown")}</small><strong>${escapeHTML(n.label||kind?.label||n.kind)}</strong><code>${data?data.shape.join(" × "):"Unresolved shape"}</code><span>${data?graphNum(data.parameters)+" params":issues.length?"Check connections":"Waiting for validation"}</span></button>
     <div class="graph-ports">${kind?.inputs!==0?`<button aria-label="Connect to ${n.id}" onclick="${state.graphConnect?`graphConnectTo('${state.graphConnect}','${n.id}')`:`graphSelect('${n.id}')`}" ${state.graphConnect===n.id?"disabled":""}>◀ IN</button>`:"<span></span>"}<button onclick="graphConnectFrom('${n.id}')" aria-label="Connect from ${n.id}" class="${state.graphConnect===n.id?"on":""}">OUT ●</button></div>
   </article>`;
@@ -1342,11 +1399,16 @@ function renderGraphField(n,key,field){
 function renderGraph(){
   if(state.view!=="graph")return;
   if(graphResize){graphResize.disconnect();graphResize=null;}
+  const viewport=app.querySelector(".graph-viewport");const viewportX=viewport?.scrollLeft||0,viewportY=viewport?.scrollTop||0;
   const spec=state.graphSpec,a=state.graphAnalysis,ops=state.graphOps,n=graphNode(state.graphSelected);
   if(!spec){app.innerHTML=nav()+'<main class="research-shell studio-shell"><h1>Model Studio</h1><p class="quiet">'+escapeHTML(state.graphError||"Loading architecture workspace…")+'</p></main>';return;}
   const groups=Array.from(new Set(Object.values(ops).map(o=>o.group)));
   const rows=new Map(),depthMemo=new Map();
   for(const node of spec.nodes){const depth=a?.nodes[node.id]?.depth??graphDepth(node,new Set(),depthMemo);if(!rows.has(depth))rows.set(depth,[]);rows.get(depth).push(node);}
+  const manual=Object.keys(spec.layout||{}).length>0;
+  if(manual){let y=Math.max(0,...Object.values(spec.layout).map(p=>p.y))+190;for(const node of spec.nodes)if(!spec.layout[node.id]){spec.layout[node.id]={x:24,y:Math.min(19800,y)};y+=190;}}
+  const manualW=manual?Math.max(350,...Object.values(spec.layout).map(p=>p.x+190)):0;
+  const manualH=manual?Math.max(300,...Object.values(spec.layout).map(p=>p.y+175)):0;
   const selectedTemplate=state.graphTemplates.find(t=>t.id===state.graphTemplate);
   const source=graphNode(state.graphConnect);
   const issueCount=a?.errors.length||0;
@@ -1357,9 +1419,9 @@ function renderGraph(){
     <div class="graph-status"><div><small>VALIDATION</small><strong class="${valid?"graph-valid-text":"graph-warning-text"}" id="graph-valid">${state.graphBusy?"Checking…":valid?"Valid graph":issueCount?issueCount+" issues":"Draft"}</strong></div><div><small>TRAINABLE PARAMS</small><strong id="graph-total">${valid?graphNum(a.total_parameters):"—"}</strong></div><div><small>FP32 WEIGHTS ONLY</small><strong>${valid?a.weights_fp32_mib.toFixed(1)+" MiB":"—"}</strong></div><div><small>LAYERS</small><strong>${spec.nodes.length}</strong></div></div>
     <div class="graph-workspace">
     <aside class="graph-palette"><h2>Layer library</h2><p>Choose a layer. It branches from the selected node, or starts unconnected.</p><label for="graph-add-kind">Add layer</label><select id="graph-add-kind">${groups.map(g=>`<optgroup label="${escapeHTML(g)}">${Object.entries(ops).filter(([k,o])=>o.group===g).map(([k,o])=>`<option value="${k}">${escapeHTML(o.label)}</option>`).join("")}</optgroup>`).join("")}</select><button class="primary" onclick="graphAdd(document.getElementById('graph-add-kind').value)">+ Add layer</button><div class="graph-library-list">${groups.map(g=>`<details ${g==="Sources"||g==="Core"?"open":""}><summary>${escapeHTML(g)}</summary>${Object.entries(ops).filter(([k,o])=>o.group===g).map(([k,o])=>`<button draggable="true" data-add-kind="${k}" onclick="graphAdd('${k}')">＋ ${escapeHTML(o.label)}</button>`).join("")}</details>`).join("")}</div></aside>
-    <section class="graph-center"><div class="graph-panel-head"><div><div class="eyebrow">ARCHITECTURE CANVAS</div><h2>${escapeHTML(spec.name)}</h2></div><span class="studio-pill">Auto layout</span></div>
-    <div class="graph-connect-note">${source?`<strong>Connecting from ${escapeHTML(source.label||ops[source.kind]?.label||source.id)}.</strong> Click another layer’s IN port. Single-input connections replace the current input. <button class="ghost" onclick="graphConnectFrom('${source.id}')">Cancel</button>`:"Click a layer to inspect it. Click OUT then another layer’s IN to wire them together."}</div>
-    <div class="graph-canvas" id="graph-canvas"><svg id="graph-edges" aria-hidden="true"></svg>${rows.size?Array.from(rows.entries()).sort((x,y)=>x[0]-y[0]).map(([depth,list])=>`<div class="graph-row">${list.map(graphCard).join("")}</div>`).join(""):`<div class="graph-empty"><h3>Your canvas is empty.</h3><p>Add an input tensor, then build the architecture one block at a time.</p><button class="primary" onclick="graphAdd('input')">+ Add input</button></div>`}</div>
+    <section class="graph-center"><div class="graph-panel-head"><div><div class="eyebrow">ARCHITECTURE CANVAS</div><h2>${escapeHTML(spec.name)}</h2></div><div class="graph-layout-controls"><span class="studio-pill">${manual?"Free layout":"Auto layout"}</span><button class="ghost" onclick="graphAutoLayout()" ${!manual?"disabled":""}>Auto arrange</button></div></div>
+    <div class="graph-connect-note">${source?`<strong>Connecting from ${escapeHTML(source.label||ops[source.kind]?.label||source.id)}.</strong> Click another layer’s IN port. Single-input connections replace the current input. <button class="ghost" onclick="graphConnectFrom('${source.id}')">Cancel</button>`:"Drag a layer by its Move handle to position it. Click OUT then another layer’s IN to wire them together."}</div>
+    <div class="graph-viewport"><div class="graph-canvas ${manual?"graph-manual":""}" id="graph-canvas" ${manual?`style="width:max(100%,${manualW}px);min-height:${manualH}px"`:""}><svg id="graph-edges" aria-hidden="true"></svg>${manual?spec.nodes.map(graphCard).join(""):rows.size?Array.from(rows.entries()).sort((x,y)=>x[0]-y[0]).map(([depth,list])=>`<div class="graph-row">${list.map(graphCard).join("")}</div>`).join(""):`<div class="graph-empty"><h3>Your canvas is empty.</h3><p>Add an input tensor, then build the architecture one block at a time.</p><button class="primary" onclick="graphAdd('input')">+ Add input</button></div>`}</div></div>
     ${a?.errors.length?`<details class="graph-errors" open><summary>${a.errors.length} validation message(s)</summary><ul>${a.errors.slice(0,20).map(e=>`<li>${e.node?escapeHTML(graphNode(e.node)?.label||ops[graphNode(e.node)?.kind]?.label||e.node)+": ":""}${escapeHTML(e.message)}</li>`).join("")}</ul></details>`:""}
     <p class="graph-foot">Shape inference is static and excludes batch; supported operators are declarative. No weights are created. A chess encoder, training and engine adapter are separate steps.</p>
     </section>
@@ -1381,6 +1443,8 @@ function renderGraph(){
   if(n)document.getElementById("graph-node-name").onchange=e=>{n.label=e.target.value;graphChanged();};
   document.querySelectorAll("[data-add-kind]").forEach(b=>b.ondragstart=e=>e.dataTransfer.setData("text/plain",b.dataset.addKind));
   const canvas=document.getElementById("graph-canvas");
+  bindGraphMovement(canvas);
+  const nextViewport=app.querySelector(".graph-viewport");if(nextViewport){nextViewport.scrollLeft=viewportX;nextViewport.scrollTop=viewportY;}
   canvas.ondragover=e=>e.preventDefault();canvas.ondrop=e=>{e.preventDefault();const kind=e.dataTransfer.getData("text/plain");if(Object.hasOwn(ops,kind))graphAdd(kind);};
   graphResize=new ResizeObserver(()=>graphDrawEdges());graphResize.observe(canvas);
   requestAnimationFrame(graphDrawEdges);
