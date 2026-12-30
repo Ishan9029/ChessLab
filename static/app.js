@@ -43,6 +43,14 @@ const state = {
   promo: null,
   history: [],
   replay: null,
+  benchmarkRuns: [],
+  benchmarkRun: null,
+  benchmarkActive: false,
+  benchmarkGames: 2,
+  benchmarkPlies: 160,
+  benchmarkError: "",
+  benchmarkTimer: null,
+  benchmarkStarting: false,
 };
 
 function api(path, opts) {
@@ -121,6 +129,7 @@ function render() {
   if (state.view === "home") renderHome();
   else if (state.view === "setup") renderSetup();
   else if (state.view === "catalog") renderCatalog();
+  else if (state.view === "benchmarks") renderBenchmarks();
   else if (state.view === "game") renderGame();
   else if (state.view === "history") renderHistory();
   else if (state.view === "replay") renderReplay();
@@ -133,6 +142,7 @@ function nav() {
       <button class="ghost" onclick="goHome()">Overview</button>
       <button class="ghost" onclick="goCatalog()">Models</button>
       <button class="ghost" onclick="openSetup('arena')">Compare</button>
+      <button class="ghost" onclick="goBenchmarks()">Benchmarks</button>
       <button class="ghost" onclick="goHistory()">History</button>
     </nav>
   </header>`;
@@ -171,7 +181,7 @@ function renderHome() {
     <main class="research-shell">
       <section class="research-hero">
         <div class="hero-copy">
-          <div class="eyebrow"><span class="status-dot"></span> RESEARCH WORKSPACE / VERSION 1.1</div>
+          <div class="eyebrow"><span class="status-dot"></span> RESEARCH WORKSPACE / VERSION 1.2</div>
           <h1>Research.<br><em>Play stronger.</em></h1>
           <p>Compare chess engines and model versions in a dedicated workspace. Turn games into evidence for your next experiment.</p>
           <div class="hero-actions">
@@ -194,6 +204,7 @@ function renderHome() {
         <div class="research-tools">
           <button class="research-tool" onclick="goCatalog()"><span class="tool-icon">M</span><span class="tool-copy"><strong>Model library</strong><span>Browse installed engines and checkpoints.</span></span><span class="tool-arrow">↗</span></button>
           <button class="research-tool" onclick="openSetup('arena')"><span class="tool-icon">A</span><span class="tool-copy"><strong>Comparison arena</strong><span>Independent engine, checkpoint and strength choices.</span></span><span class="tool-arrow">↗</span></button>
+          <button class="research-tool" onclick="goBenchmarks()"><span class="tool-icon">B</span><span class="tool-copy"><strong>Benchmark lab</strong><span>Run paired matches and review measured outcomes.</span></span><span class="tool-arrow">↗</span></button>
           <button class="research-tool" onclick="goHistory()"><span class="tool-icon">H</span><span class="tool-copy"><strong>Result history</strong><span>Review completed games and export PGN.</span></span><span class="tool-arrow">↗</span></button>
         </div>
       </section>
@@ -243,6 +254,157 @@ function renderCatalog() {
       window.openSetup("arena");
     });
   });
+}
+
+
+function stopBenchmarkPolling() {
+  if (state.benchmarkTimer) clearTimeout(state.benchmarkTimer);
+  state.benchmarkTimer = null;
+}
+function benchmarkInProgress(run) {
+  return run && ["queued","running"].includes(run.status);
+}
+async function goBenchmarks() {
+  if (state.ws) { alert("Leave the current game before opening Benchmarks."); return; }
+  stopBenchmarkPolling();
+  state.view = "benchmarks";
+  state.benchmarkError = "";
+  try {
+    await loadMeta();
+    const result = await api("/api/benchmarks");
+    state.benchmarkRuns = result.runs || [];
+    state.benchmarkActive = result.active;
+    if (state.view !== "benchmarks") return;
+    if (state.benchmarkRun) await openBenchmark(state.benchmarkRun.id);
+    else renderBenchmarks();
+  } catch (e) {
+    state.benchmarkError = e.message;
+    if (state.view === "benchmarks") renderBenchmarks();
+  }
+}
+window.goBenchmarks = goBenchmarks;
+window.newBenchmark = () => { stopBenchmarkPolling(); state.benchmarkRun = null; goBenchmarks(); };
+async function openBenchmark(id) {
+  stopBenchmarkPolling();
+  try {
+    const run = await api("/api/benchmarks/" + encodeURIComponent(id));
+    if (state.view !== "benchmarks") return;
+    state.benchmarkRun = run;
+    state.benchmarkError = "";
+    renderBenchmarks();
+    if (benchmarkInProgress(run)) state.benchmarkTimer = setTimeout(() => openBenchmark(id), 1500);
+    else state.benchmarkActive = false;
+  } catch (e) {
+    state.benchmarkError = e.message;
+    if (state.view === "benchmarks") renderBenchmarks();
+  }
+}
+window.openBenchmark = openBenchmark;
+window.cancelBenchmark = async () => {
+  if (!state.benchmarkRun) return;
+  try {
+    await api("/api/benchmarks/" + encodeURIComponent(state.benchmarkRun.id) + "/cancel", {method:"POST"});
+    await openBenchmark(state.benchmarkRun.id);
+  } catch(e) {state.benchmarkError=e.message; renderBenchmarks();}
+};
+window.startBenchmark = async () => {
+  if (state.benchmarkStarting) return;
+  const f = state.form;
+  state.benchmarkStarting = true;
+  state.benchmarkError = "";
+  renderBenchmarks();
+  try {
+    const run = await api("/api/benchmarks",{method:"POST",body:JSON.stringify({
+      engine_a:{id:f.engineA,level:f.levelA,model_file:f.modelA||undefined},
+      engine_b:{id:f.engineB,level:f.levelB,model_file:f.modelB||undefined},
+      games:state.benchmarkGames,max_plies:state.benchmarkPlies
+    })});
+    state.benchmarkActive = true;
+    await openBenchmark(run.id);
+  } catch(e) { state.benchmarkError=e.message; }
+  finally { state.benchmarkStarting=false; if(state.view==="benchmarks")renderBenchmarks(); }
+};
+function benchmarkPreset(engineId,level) {
+  const e=state.engines.find(e=>e.id===engineId);
+  if(e?.protocol==="alphazero") return level.simulations===0?"Network only":`${level.simulations} simulations · limit ${level.max_seconds}s`;
+  return `${Math.round((level.movetime_seconds??0)*1000)} ms move budget${level.depth?" · depth "+level.depth:""}`;
+}
+function benchmarkCompetitor(side) {
+  const f=state.form, engineKey="engine"+side, levelKey="level"+side, modelKey="model"+side;
+  const levels=levelsFor(f[engineKey]).filter(level => !state.health?.publicDemo || level.index <= 1);
+  if(levels.length&&!levels.some(l=>l.index===f[levelKey])) f[levelKey]=levels.find(l=>l.index===2)?.index??levels[0].index;
+  return `<section class="competitor-card"><div class="competitor-heading"><span class="competitor-badge ${side==="B"?"competitor-b":""}">${side}</span><div><h2>Competitor ${side}</h2><p>Independent preset</p></div></div>
+    <div class="field"><label for="benchEng${side}">Engine</label>${engineSelect("benchEng"+side,f[engineKey])}</div>
+    ${checkpointSelect(f[engineKey],modelKey,"benchModel"+side,"Checkpoint")}
+    <div class="field"><label for="benchLevel${side}">Strength preset</label><select id="benchLevel${side}">${levels.map(l=>`<option value="${l.index}" ${l.index===f[levelKey]?"selected":""}>${escapeHTML(l.label)} — ${escapeHTML(benchmarkPreset(f[engineKey],l))}</option>`).join("")}</select></div>
+    </section>`;
+}
+function benchmarkRunList() {
+  return `<div class="benchmark-list"><h2>Saved runs</h2>
+    ${state.benchmarkRuns.map(run=>`<button class="benchmark-row" data-run-id="${escapeHTML(run.id)}"><span><strong>${escapeHTML(run.engine_a.name)} vs ${escapeHTML(run.engine_b.name)}</strong><small>${escapeHTML(run.created_at.slice(0,16).replace("T"," "))} · ${run.requested_games} games</small></span><span class="chip">${escapeHTML(run.status)}</span><span>↗</span></button>`).join("")||'<p class="quiet">No runs yet. Start a paired comparison to see its results here.</p>'}</div>`;
+}
+function renderBenchmarks() {
+  if(state.benchmarkRun){renderBenchmarkResult();return;}
+  const publicDemo=!!state.health?.publicDemo;
+  if (publicDemo) {state.benchmarkGames=2; if(state.benchmarkPlies>40)state.benchmarkPlies=40;}
+  const paused=state.benchmarkActive||(!publicDemo&&state.health?.liveGames>0);
+  const valid=state.engines.some(e=>e.available&&e.id===state.form.engineA)&&state.engines.some(e=>e.available&&e.id===state.form.engineB);
+  app.innerHTML=nav()+`<main class="research-shell benchmarks">
+    <div class="catalog-heading"><div><div class="eyebrow">EXPERIMENTS / BENCHMARK LAB</div><h1>Benchmark lab</h1><p>Run a controlled series of games with alternating colors and compare actual outcomes.</p></div><button class="ghost" onclick="goBenchmarks()">Refresh runs</button></div>
+    <div class="benchmark-config">
+      <div class="comparison-grid">${benchmarkCompetitor("A")}${benchmarkCompetitor("B")}</div>
+      <div class="benchmark-settings"><div class="field"><label for="benchGames">Games (even for color balance)</label><select id="benchGames">${(publicDemo?[2]:[2,4,6,8,10,12,20]).map(n=>`<option value="${n}" ${n===state.benchmarkGames?"selected":""}>${n} games</option>`).join("")}</select></div>
+      <div class="field"><label for="benchPlies">Maximum plies per game</label><select id="benchPlies">${(publicDemo?[20,40]:[40,80,120,160,200,300]).map(n=>`<option value="${n}" ${n===state.benchmarkPlies?"selected":""}>${n} plies</option>`).join("")}</select></div></div>
+      <p class="benchmark-method"><strong>Method:</strong> both games start from the initial position; A and B alternate colors. Each uses its selected strength preset, not a calibrated equal-compute budget. Games reaching the ply limit, errors, and cancellations are excluded from win/draw/loss scoring. This is not an Elo estimate.</p>
+      ${paused?`<p class="comparison-hint">${publicDemo?"Wait for the current benchmark before starting another run. Regular games remain available.":"End active play sessions or wait for the current benchmark before starting another run."}</p>`:""}
+      <p class="err" role="status">${escapeHTML(state.benchmarkError)}</p>
+      <button class="primary" onclick="startBenchmark()" ${paused||!valid||state.benchmarkStarting?"disabled":""}>${state.benchmarkStarting?"Starting…":"Start benchmark"}</button>
+      <span class="quiet">${publicDemo?"Public CPU demo: a small paired experiment, up to 90 seconds. For full benchmarks, run ChessLab locally.":"This will run the selected engines on your computer."}</span>
+    </div>${benchmarkRunList()}</main>`;
+  for(const side of ["A","B"]){
+    const eng=document.getElementById("benchEng"+side),model=document.getElementById("benchModel"+side),level=document.getElementById("benchLevel"+side);
+    if(eng)eng.onchange=()=>{state.form["engine"+side]=eng.value;renderBenchmarks();};
+    if(model)model.onchange=()=>{state.form["model"+side]=model.value;};
+    if(level)level.onchange=()=>{state.form["level"+side]=Number(level.value);};
+  }
+  document.getElementById("benchGames").onchange=e=>{state.benchmarkGames=Number(e.target.value);};
+  document.getElementById("benchPlies").onchange=e=>{state.benchmarkPlies=Number(e.target.value);};
+  app.querySelectorAll("[data-run-id]").forEach(btn=>btn.onclick=()=>openBenchmark(btn.dataset.runId));
+}
+function renderBenchmarkResult(){
+  const r=state.benchmarkRun,s=r.summary,active=benchmarkInProgress(r),attempts=r.games.length;
+  const percent=n=>n==null?"—":(n*100).toFixed(1)+"%";
+  const ms=n=>n==null?"—":Math.round(n)+" ms";
+  const pct=r.requested_games?Math.round(attempts/r.requested_games*100):0;
+  const labels={a_win:"A win",b_win:"B win",draw:"Draw",truncated:"Ply limit",error:"Error",cancelled:"Cancelled"};
+  const excluded=s.truncated+s.errors+s.cancelled;
+  const segments=[{k:"a",label:"A wins",n:s.a_wins},{k:"draw",label:"Draws",n:s.draws},{k:"b",label:"B wins",n:s.b_wins},{k:"excluded",label:"Excluded",n:excluded}];
+  const latencyMax=Math.max(s.average_move_ms.a||0,s.average_move_ms.b||0,1);
+  const fingerprint=(e)=>`<article class="manifest-competitor"><h3>${escapeHTML(e.name)}</h3><p>Preset: ${escapeHTML(e.preset.label)}</p><p>${escapeHTML(e.artifact.filename)} · ${(e.artifact.size_bytes/1024/1024).toFixed(1)} MiB</p><code>${escapeHTML(e.artifact.sha256||"Fingerprint pending")}</code></article>`;
+  app.innerHTML=nav()+`<main class="research-shell benchmarks">
+    <div class="catalog-heading"><div><div class="eyebrow">BENCHMARK RUN</div><h1>Comparison results</h1><p>${escapeHTML(r.engine_a.name)} vs ${escapeHTML(r.engine_b.name)}</p></div><button class="ghost" onclick="newBenchmark()">Back to runs</button></div>
+    <section class="benchmark-result"><div class="section-heading"><div><div class="eyebrow">PROGRESS</div><h2>${attempts} / ${r.requested_games} games recorded</h2></div><span class="chip">${escapeHTML(r.status)}</span></div>
+      <progress max="100" value="${pct}">${pct}%</progress>
+      ${active?`<p class="quiet">Current game ${r.current_game||"—"} · ply ${r.current_ply} · refreshes automatically</p><button class="ghost" onclick="cancelBenchmark()" ${r.cancel_requested?"disabled":""}>${r.cancel_requested?"Cancellation requested":"Cancel after current search"}</button>`:""}
+      ${r.error?`<p class="err">${escapeHTML(r.error)}</p>`:""}
+      <div class="benchmark-metrics"><article><span>A wins</span><strong>${s.a_wins}</strong><small>${percent(s.a_score)} score</small></article><article><span>Draws</span><strong>${s.draws}</strong><small>${s.completed} scored games</small></article><article><span>B wins</span><strong>${s.b_wins}</strong><small>${percent(s.b_score)} score</small></article><article><span>Excluded games</span><strong>${s.truncated+s.errors+s.cancelled}</strong><small>${s.truncated} limits · ${s.errors} errors · ${s.cancelled} cancelled</small></article></div>
+      ${!s.completed && !active ? `<p class="comparison-hint">No games produced a scored outcome. Review the excluded-game reasons; a higher ply limit may allow more games to finish naturally.</p>` : ""}
+      <div class="benchmark-charts">
+        <article><h3>Recorded outcome distribution</h3>
+          ${attempts?`<div class="outcome-bar" role="img" aria-label="${segments.map(x=>x.label+' '+x.n).join(', ')}">${segments.filter(x=>x.n).map(x=>`<span class="outcome-${x.k}" style="flex:${x.n}"></span>`).join("")}</div>`:'<div class="outcome-bar empty"></div>'}
+          <div class="chart-legend">${segments.map(x=>`<span><i class="outcome-${x.k}"></i>${x.label}: ${x.n}</span>`).join("")}</div>
+        </article>
+        <article><h3>Observed move latency</h3>
+          ${["a","b"].map(k=>`<div class="latency-row"><span>${k.toUpperCase()}</span><div class="latency-track"><span class="outcome-${k}" style="width:${(s.average_move_ms[k]||0)/latencyMax*100}%"></span></div><strong>${ms(s.average_move_ms[k])}</strong></div>`).join("")}
+          <p class="quiet">Lower is faster; local times are not hardware-normalized.</p>
+        </article>
+      </div>
+      <p class="quiet">${escapeHTML(r.protocol)}</p>
+      <div class="hero-actions"><a class="ghost benchmark-link" href="/api/benchmarks/${encodeURIComponent(r.id)}/pgn" download>Download PGN</a><a class="ghost benchmark-link" href="/api/benchmarks/${encodeURIComponent(r.id)}" download="chesslab-run-${escapeHTML(r.id)}.json">Download run manifest (JSON)</a></div>
+    </section>
+    <section class="benchmark-result"><details><summary>Run configuration and artifact fingerprints</summary><div class="comparison-grid manifest-grid">${fingerprint(r.engine_a)}${fingerprint(r.engine_b)}</div><p class="quiet">SHA-256 identifies the selected checkpoint or primary engine binary at run start. Additional UCI resources, opening suites, seeds, and hardware metadata will be added in a later reproducibility release.</p></details></section>
+    <section class="benchmark-result"><h2>Game results</h2><div class="table-scroll"><table class="benchmark-table"><thead><tr><th>Game</th><th>A color</th><th>Outcome</th><th>Plies</th><th>Reason</th></tr></thead><tbody>${r.games.map(g=>`<tr><td>${g.game}</td><td>${escapeHTML(g.a_color)}</td><td>${escapeHTML(labels[g.outcome]||g.outcome)}</td><td>${g.plies}</td><td>${escapeHTML(g.reason)}</td></tr>`).join("")||'<tr><td colspan="5">Waiting for the first game</td></tr>'}</tbody></table></div></section>
+    <p class="err" role="status">${escapeHTML(state.benchmarkError)}</p></main>`;
 }
 
 window.openSetup = (mode) => {

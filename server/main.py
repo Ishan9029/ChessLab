@@ -7,12 +7,13 @@ import json
 import os
 import socket
 import sys
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Body, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,6 +24,7 @@ from core.config import TIME_CONTROLS, find_stockfish, list_models  # noqa: E402
 from core.engine.base import EngineUnavailable  # noqa: E402
 from core.engine.uci_player import SharedUciPlayer  # noqa: E402
 from server import db  # noqa: E402
+from server.benchmarks import BenchmarkBusy, BenchmarkManager, BenchmarkRequest  # noqa: E402
 from server.registry import list_engines  # noqa: E402
 from server.sessions import (  # noqa: E402
     BusyError,
@@ -63,6 +65,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="ChessLab", lifespan=lifespan)
+benchmarks = BenchmarkManager(db.DB_PATH.parent / "benchmarks")
+_resource_lock = threading.Lock()
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[] if os.getenv("CHESSLAB_PUBLIC_DEMO") == "1" else ["*"],
@@ -76,7 +80,7 @@ app.add_middleware(
 def health():
     return {
         "ok": True,
-        "version": "1.1",
+        "version": "1.2",
         "lan": None if os.getenv("CHESSLAB_PUBLIC_DEMO") == "1" else lan_ipv4(),
         "publicDemo": os.getenv("CHESSLAB_PUBLIC_DEMO") == "1",
         "liveGames": manager.live_count(),
@@ -97,7 +101,10 @@ def engines():
 @app.post("/api/games")
 def create_game(body: dict = Body(...)):
     try:
-        session = manager.create(body)
+        with _resource_lock:
+            if benchmarks.active and os.getenv("CHESSLAB_PUBLIC_DEMO") != "1":
+                raise BusyError("A benchmark is running; wait for it to finish or cancel it.")
+            session = manager.create(body)
     except BusyError as exc:
         return JSONResponse({"detail": str(exc)}, status_code=429)
     except EngineUnavailable as exc:
@@ -105,6 +112,52 @@ def create_game(body: dict = Body(...)):
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(400, str(exc)) from exc
     return {"id": session.id, "state": session.snapshot()}
+
+
+@app.get("/api/benchmarks")
+def benchmark_list():
+    return {"runs": benchmarks.list(), "active": benchmarks.active}
+
+
+@app.post("/api/benchmarks", status_code=202)
+def benchmark_start(request: BenchmarkRequest):
+    try:
+        with _resource_lock:
+            if manager.live_count() and os.getenv("CHESSLAB_PUBLIC_DEMO") != "1":
+                raise BenchmarkBusy("End active arena or play sessions before starting a benchmark.")
+            if os.getenv("CHESSLAB_PUBLIC_DEMO") == "1" and (request.games != 2 or request.max_plies > 40 or max(request.engine_a.level, request.engine_b.level) > 1):
+                raise HTTPException(400, "Free public demo supports two paired games, up to 40 plies and quick strength presets. Run larger experiments locally.")
+            return benchmarks.start(request)
+    except BenchmarkBusy as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except EngineUnavailable as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/api/benchmarks/{run_id}")
+def benchmark_details(run_id: str):
+    try:
+        return benchmarks.get(run_id)
+    except KeyError:
+        raise HTTPException(404, "Benchmark not found") from None
+
+
+@app.post("/api/benchmarks/{run_id}/cancel")
+def benchmark_cancel(run_id: str):
+    try:
+        run = benchmarks.get(run_id)
+    except KeyError:
+        raise HTTPException(404, "Benchmark not found") from None
+    if not benchmarks.cancel(run_id):
+        return {"status": run["status"], "cancel_requested": False}
+    return {"status": run["status"], "cancel_requested": True}
+
+
+@app.get("/api/benchmarks/{run_id}/pgn", response_class=PlainTextResponse)
+def benchmark_pgn(run_id: str):
+    run = benchmark_details(run_id)
+    return PlainTextResponse("\n\n".join(game["pgn"] for game in run["games"]),
+                             headers={"Content-Disposition": f'attachment; filename="chesslab-{run["id"]}.pgn"'})
 
 
 @app.get("/api/games")

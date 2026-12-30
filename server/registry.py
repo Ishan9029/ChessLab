@@ -37,7 +37,7 @@ class EngineInfo:
         levels: list[dict[str, Any]]
         if self.protocol == "alphazero":
             levels = [
-                {"index": i, "label": lv.label, "blurb": lv.blurb, "simulations": lv.simulations}
+                {"index": i, "label": lv.label, "blurb": lv.blurb, "simulations": lv.simulations, "max_seconds": lv.max_seconds}
                 for i, lv in enumerate(ALPHAZERO_LEVELS)
             ]
         else:
@@ -47,6 +47,8 @@ class EngineInfo:
                     "label": lv.label,
                     "blurb": f"about {lv.approx_elo} Elo",
                     "approx_elo": lv.approx_elo,
+                    "movetime_seconds": lv.movetime,
+                    "depth": lv.depth,
                 }
                 for i, lv in enumerate(STOCKFISH_LEVELS)
             ]

@@ -112,23 +112,46 @@ def run():
                     assert js("document.documentElement.scrollWidth <= innerWidth")
                     assert not js("document.querySelector('.metric-grid').innerText.includes('/ 0')")
                     print("Public browser smoke passed: available-only catalog, comparison and mobile; no fixed game count.")
-                    return
-                js("Array.from(document.querySelectorAll('.model-card')).find(c=>c.querySelector('h2').textContent===" + json.dumps(models[0]) + ").querySelector('button').click()")
-                wait_for(lambda: js("!!document.getElementById('modelA')"))
-                assert js("document.getElementById('modelA').value") == models[0]
-                js("document.getElementById('engB').value='alphazero'; document.getElementById('engB').dispatchEvent(new Event('change'))")
-                js("document.getElementById('modelB').value=" + json.dumps(models[1]) + "; document.getElementById('modelB').dispatchEvent(new Event('change'))")
-                assert js("document.getElementById('modelA').value") == models[0]
-                assert js("document.getElementById('modelB').value") == models[1]
-                shot("preview-compare.png")
-                call("Emulation.setDeviceMetricsOverride", {"width":390,"height":844,"deviceScaleFactor":1,"mobile":True})
-                assert js("document.documentElement.scrollWidth <= innerWidth")
-                shot("preview-compare-mobile.png")
-                js("goHome()")
-                wait_for(lambda: js("!!document.querySelector('.research-hero')"))
-                assert js("document.documentElement.scrollWidth <= innerWidth")
-                shot("preview-mobile.png")
-                print("Browser smoke passed: model catalog, two checkpoint selection, desktop/mobile layout. No engines launched.")
+                else:
+                    js("Array.from(document.querySelectorAll('.model-card')).find(c=>c.querySelector('h2').textContent===" + json.dumps(models[0]) + ").querySelector('button').click()")
+                    wait_for(lambda: js("!!document.getElementById('modelA')"))
+                    assert js("document.getElementById('modelA').value") == models[0]
+                    js("document.getElementById('engB').value='alphazero'; document.getElementById('engB').dispatchEvent(new Event('change'))")
+                    js("document.getElementById('modelB').value=" + json.dumps(models[1]) + "; document.getElementById('modelB').dispatchEvent(new Event('change'))")
+                    assert js("document.getElementById('modelA').value") == models[0]
+                    assert js("document.getElementById('modelB').value") == models[1]
+                    shot("preview-compare.png")
+                    call("Emulation.setDeviceMetricsOverride", {"width":390,"height":844,"deviceScaleFactor":1,"mobile":True})
+                    assert js("document.documentElement.scrollWidth <= innerWidth")
+                    shot("preview-compare-mobile.png")
+                    js("goHome()")
+                    wait_for(lambda: js("!!document.querySelector('.research-hero')"))
+                    assert js("document.documentElement.scrollWidth <= innerWidth")
+                    shot("preview-mobile.png")
+                    print("Browser smoke passed: model catalog, two checkpoint selection, desktop/mobile layout.")
+                call("Emulation.setDeviceMetricsOverride", {"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
+                js("document.querySelector('button[onclick=\"goBenchmarks()\"]').click()")
+                wait_for(lambda: js("!!document.getElementById('benchEngA')"))
+                for side in ("A","B"):
+                    js(f"document.getElementById('benchEng{side}').value='stockfish'; document.getElementById('benchEng{side}').dispatchEvent(new Event('change'))")
+                    js(f"document.getElementById('benchLevel{side}').value='0'; document.getElementById('benchLevel{side}').dispatchEvent(new Event('change'))")
+                js("document.getElementById('benchPlies').value='40'; document.getElementById('benchPlies').dispatchEvent(new Event('change'))")
+                shot("preview-benchmarks.png")
+                js("document.querySelector('button[onclick=\"startBenchmark()\"]').click()")
+                def finished():
+                    runs=json.loads(get(url+"/api/benchmarks"))["runs"]
+                    if not runs or runs[0]["status"] in ("queued","running"): return None
+                    return json.loads(get(url+"/api/benchmarks/"+runs[0]["id"]))
+                run=wait_for(finished,timeout=75)
+                assert run["status"]=="completed", run
+                assert len(run["games"])==2
+                assert [g["a_color"] for g in run["games"]]==["white","black"]
+                assert not run["summary"]["errors"]
+                assert sum(run["summary"][k] for k in ("a_wins","b_wins","draws","truncated"))==2
+                assert run["engine_a"]["artifact"]["sha256"]==run["engine_b"]["artifact"]["sha256"]
+                wait_for(lambda: js("!!document.querySelector('.benchmark-metrics') && document.querySelector('.benchmark-result h2').textContent.indexOf('2 / 2')>=0"))
+                shot("preview-benchmark-results.png")
+                print("CPU-only benchmark smoke: two Stockfish games, colors balanced, truthful outcomes:", run["summary"])
         finally:
             if browser is not None:
                 browser.terminate()

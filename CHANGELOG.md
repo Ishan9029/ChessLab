@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2 — paired benchmark lab
+
+- Real paired benchmark jobs alternate colors; retain result counts, observed latency, SHA-256 artifacts, PGN and JSON manifests.
+- Truncations, errors and cancellations remain excluded from scores.
+- Public free demo shares its Stockfish process between games and benchmark searches. Regular play remains available during a public benchmark; full-sized experiments remain local.
+- The exact previous deployment is preserved as v1.1-hosted; three simultaneous games were verified on Render.
+- Local QA: 23 Python regressions, two JavaScript checks, full and public desktop/mobile browser checks; two real color-balanced Stockfish benchmark games in each mode, no errors and truthful truncation reporting.
+
 ## v1.1 — research workspace
 
 - Added a research-oriented overview, model inventory, and independent comparison selection.
