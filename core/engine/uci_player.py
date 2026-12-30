@@ -63,9 +63,9 @@ class UciPlayer:
         cfg: dict[str, object] = {}
 
         if "Threads" in opts:
-            cfg["Threads"] = 2 if full_strength else max(1, min(2, (os.cpu_count() or 2) // 2))
+            cfg["Threads"] = int(os.getenv("CHESSLAB_UCI_THREADS", "0")) or (2 if full_strength else max(1, min(2, (os.cpu_count() or 2) // 2)))
         if "Hash" in opts:
-            cfg["Hash"] = 128 if full_strength else 64
+            cfg["Hash"] = int(os.getenv("CHESSLAB_UCI_HASH_MB", "0")) or (128 if full_strength else 64)
 
         if full_strength:
             if "UCI_LimitStrength" in opts:
@@ -139,7 +139,7 @@ class UciPlayer:
         assert self._engine is not None
         with self._lock:
             self._configure(StockfishLevel("Max", 3200, 2.0), full_strength=True)
-            info = self._engine.analyse(board, chess.engine.Limit(time=movetime))
+            info = self._engine.analyse(board, chess.engine.Limit(time=movetime), game=self._game_token)
         score = info.get("score")
         out: dict = {"depth": info.get("depth")}
         if score is None:
@@ -152,3 +152,63 @@ class UciPlayer:
             out["mate"] = None
             out["cp"] = pov.score()
         return out
+
+class SharedUciPlayer(UciPlayer):
+    """Public demo: one engine process per trusted binary, independent game tokens.
+
+    The transaction gate covers configuration and search, not whole games. A
+    crowded server can delay a move; it does not allocate a process per user.
+    """
+    _pool_guard = threading.Lock()
+    _pool: dict[str, tuple[UciPlayer, threading.RLock]] = {}
+
+    def __init__(self, path: str, name: str = "Engine") -> None:
+        super().__init__(path, name)
+        key = os.path.normcase(os.path.realpath(path))
+        with self._pool_guard:
+            entry = self._pool.get(key)
+            if entry is None:
+                entry = (UciPlayer(path, name), threading.RLock())
+                self._pool[key] = entry
+        self._backend, self._transaction = entry
+
+    def _ensure_backend(self) -> None:
+        if not self._backend.is_alive():
+            self._backend.close()
+            self._backend.start()
+
+    def start(self) -> None:
+        with self._transaction:
+            self._ensure_backend()
+
+    def is_alive(self) -> bool:
+        return self._backend.is_alive()
+
+    def close(self) -> None:
+        # Closing a game must not close other players' shared process.
+        pass
+
+    def choose_move(self, board, level, *, time_left=None, cancel=None, progress=None):
+        with self._transaction:
+            if cancel is not None and cancel.is_set():
+                raise EngineUnavailable("Search cancelled.")
+            self._ensure_backend()
+            self._backend._game_token = self._game_token
+            return self._backend.choose_move(
+                board, level, time_left=time_left, cancel=cancel, progress=progress
+            )
+
+    def analyse(self, board, *, movetime=0.25):
+        with self._transaction:
+            self._ensure_backend()
+            self._backend._game_token = self._game_token
+            return self._backend.analyse(board, movetime=movetime)
+
+    @classmethod
+    def shutdown_all(cls) -> None:
+        with cls._pool_guard:
+            entries = list(cls._pool.values())
+            cls._pool.clear()
+        for backend, gate in entries:
+            with gate:
+                backend.close()

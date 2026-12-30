@@ -28,3 +28,34 @@ def test_timeout_insufficient_material():
     m.white_clock.remaining = 0
     assert m.check_timeout()
     assert m.result == "draw"
+
+
+def test_material_exact_captures_en_passant_replay_and_promotion():
+    from server.sessions import material_summary, GameSession, Seat
+    m=Match(600)
+    session=GameSession("material-test","pass_and_play",m,Seat("human","White"),Seat("human","Black"))
+    assert session.snapshot()["material"]["white"]=={"captured":[],"advantage":0}
+    for u in ["e2e4","a7a6","e4e5","d7d5","e5d6"]:
+        assert m.try_move(chess.Move.from_uci(u))
+    current=session.snapshot()["material"]
+    assert current["white"]=={"captured":["p"],"advantage":1}
+    assert current["black"]=={"captured":[],"advantage":-1}
+    m.view_ply=4
+    assert session.snapshot()["material"]["white"]=={"captured":[],"advantage":0}
+    m.view_ply=5
+    assert session.snapshot()["material"]==current
+    # A promoted queen is a material gain, not a capture; capturing it later records a queen.
+    board=chess.Board("1r5k/P7/8/8/8/8/8/7K w - - 0 1")
+    board.push_uci("a7a8q")
+    assert material_summary(board)["white"]=={"captured":[],"advantage":4}
+    board.push_uci("b8a8")
+    assert material_summary(board)["black"]=={"captured":["Q"],"advantage":5}
+
+
+def test_two_pawns_are_recorded_individually_with_net_two_point_advantage():
+    from server.sessions import material_summary
+    board=chess.Board("7k/6r1/8/p7/8/p7/1PP5/R6K w - - 0 1")
+    for u in ("a1a3","h8g8","a3a5"):
+        board.push_uci(u)
+    assert material_summary(board)=={"white":{"captured":["p","p"],"advantage":2},
+                                     "black":{"captured":[],"advantage":-2}}

@@ -29,6 +29,7 @@ Versions identify **usable, locally verified milestones**. Minor releases (1.1 �
 | 4.2 | v4.2 | Public Hugging Face data sources: bounded real API preview, column mapping and streamed notebook input |
 | 4.3 | v4.3 | Direct public PGN and compressed archive links: bounded notebook streaming, ZIP range access and optional no-training source probe |
 | 4.4 | v4.4 | Bounded official Lichess archive preview in Data, sample statistics and cleaned export without full download |
+| 5.0 | v5.0 | Obsidian premium interface, accessible board and material records, editable full-screen Studio, reliable auto arrange, verified notebook/path and archive fixes |
 
 For implementation rationale, test evidence and limitations see [Development journal](docs/DEVELOPMENT_JOURNAL.md). For components, data flow and how to contribute safely see [Architecture and contributor guide](docs/ARCHITECTURE.md).
 
@@ -54,3 +55,67 @@ For implementation rationale, test evidence and limitations see [Development jou
 
 ## Version 3.2
 - Read notes beside any version: changes, rationale, validation, limitations, previous release and actual Git diff summary. No release switching required.
+
+## Version 5.0
+
+Owner-approved premium redesign: Obsidian visual system, grouped responsive navigation, compact research workspaces, licensed vector chess pieces and locally hosted fonts. The final release is gated on complete local verification.
+
+- Review fix: enable bounded Zstandard preview for the exact Lichess November standard-rated archive; declare the pinned dependency, support the confirmed 8 MiB frame and safely reject oversized/invalid frames. Verified the real URL with a capped sample and all 108 Python tests. No original environment changes.
+
+- Review refinements: visible evaluation strip, actual captures and net material advantage, reliable auto arrange, editable full-screen canvas with collapsible panels, quoted Windows PGN path handling, and venv-only launchers with isolated dependencies.
+
+
+## Public release preparation
+
+# Changelog
+
+## v1.4 — board continuity and live benchmarking
+
+- Preserved board interaction across clock updates and added clear last-move visuals, replay and board flipping.
+- Added the authoritative live spectator board for benchmark games and final snapshots consistent with exported PGN.
+- Carried forward no fixed game cap, shared hosted engine, bounded research jobs and hiding unavailable engines.
+- Previous v1.3-hosted verified eight tactical positions per competitor and independent play.
+- Local QA: 31 Python regressions, two JavaScript checks, full and public browser workflows with real Stockfish, paired benchmark spectator snapshots and diagnostic evidence. Deployment deferred until 5.0 at owner request.
+
+## v1.3 — tactical diagnostics
+
+- Added eight exact mate-in-one positions across four mirrored motifs, independent presets, per-position outcomes, replay and JSON evidence.
+- Retained the public shared-engine scheduler and nonblocking regular play. Public diagnostic runs have quick presets and a bounded runtime.
+- Previous 1.2 hosted release preserved as v1.2-hosted; its real paired benchmark and concurrent play passed on Render.
+- Local QA: 29 Python regressions, two JavaScript checks, full and hosted desktop/mobile browser workflows; two 8/8 real Stockfish diagnostics with no illegal/error results per mode, and verified evidence replay.
+
+## v1.2 — paired benchmark lab
+
+- Real paired benchmark jobs alternate colors; retain result counts, observed latency, SHA-256 artifacts, PGN and JSON manifests.
+- Truncations, errors and cancellations remain excluded from scores.
+- Public free demo shares its Stockfish process between games and benchmark searches. Regular play remains available during a public benchmark; full-sized experiments remain local.
+- The exact previous deployment is preserved as v1.1-hosted; three simultaneous games were verified on Render.
+- Local QA: 23 Python regressions, two JavaScript checks, full and public desktop/mobile browser checks; two real color-balanced Stockfish benchmark games in each mode, no errors and truthful truncation reporting.
+
+## v1.1 — research workspace
+
+- Added a research-oriented overview, model inventory, and independent comparison selection.
+- Preserves exact checkpoint and strength settings when saving games; missing checkpoint errors no longer silently choose a different model.
+- Hosted demo: removed the fixed game-count limit and shared a single Stockfish process across games, with isolated game tokens and serialized engine operations.
+- Retained public-demo nickname escaping, hidden unavailable models, abandoned-session cleanup, and the CPU-only free deployment.
+- Local QA: 14 automated Python cases, two JavaScript checks, desktop/mobile browser tests with local checkpoint inventory and public-only catalog, three simultaneous real Stockfish games using one process.
+
+## v1.0 — initial ChessLab release
+
+- Browser chess with pass-and-play, engine opponents, engine-versus-engine arena, clocks, history and evaluation.
+- Local UCI engine registry and optional SONOX neural checkpoint integration.
+- REST and WebSocket backend with FastAPI and SQLite history.
+
+### Public deployment preparation (v1.0)
+
+- Added an isolated CPU-only Docker build, free Render configuration and explicit public-demo limits.
+- Documented local setup, optional model and engine installation, and public-demo limitations.
+- Excluded private data, secrets, models, third-party binaries, dependencies and environments from Git and Docker.
+- Escaped rendered user-controlled text and PGN; limited engine memory and abandoned sessions for the public demonstration.
+- Original historical v1.0 tag is retained without modification.
+- Hosted release: [live demo](https://chesslab-avzx.onrender.com/), exact deployment commit `a191982`. Nine Python regression tests, markup/PGN test and local Stockfish checks passed; public HTTPS health, homepage and a Stockfish WebSocket game were verified. Free Render plan, manual deploys, one live game at a time.
+
+
+- Intermediate versions 1.4 through 4.4 were published in chronological order, without individual Render deployments. Version 5.0 preserves the owner-approved local design and includes bounded public demo compatibility.
+
+- Publication QA: 119 Python tests, two frontend tests, public markup escaping and clipboard check. The original local real-browser gate exercised board interaction, real CPU neural and Stockfish games, benchmark replay and lineage, diagnostics, both Studio editors, notebooks and PGN/Hub/archive workflows. The remaining fullscreen keyboard focus defect was corrected and the targeted full-screen regression passed. Public browser verification covered 45 screen/width checks, real Stockfish play, paired benchmark and diagnostics, Studio save, training catalog and bounded data inspection; focused fullscreen verification added 10 screen/width checks. No model training or global dependency changes.

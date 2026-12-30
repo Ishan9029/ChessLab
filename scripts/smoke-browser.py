@@ -40,9 +40,10 @@ def wait_for(fn, timeout=20):
 
 def run():
     env = os.environ.copy()
-    env.update(PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE="1",
-               CHESSLAB_ENGINE_DIR=str(ORIGINAL / "engines"),
-               CHESSLAB_MODEL_DIR=str(ORIGINAL / "model"), CUDA_VISIBLE_DEVICES="-1", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1")
+    runtime_deps=Path(env.get("CHESSLAB_RUNTIME_DEPS",str(ROOT/"data"/"runtime-deps")))
+    env.update(PYTHONPATH=os.pathsep.join([str(ROOT),str(runtime_deps)]), PYTHONDONTWRITEBYTECODE="1",
+               CHESSLAB_ENGINE_DIR=env.get("CHESSLAB_ENGINE_DIR",str(ORIGINAL / "engines")),
+               CHESSLAB_MODEL_DIR=env.get("CHESSLAB_MODEL_DIR",str(ORIGINAL / "model")), CUDA_VISIBLE_DEVICES="-1", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1")
     env.pop("DATABASE_URL", None)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -148,6 +149,30 @@ uvicorn.run(main.app,host='127.0.0.1',port=int(sys.argv[1]))
                 assert js("document.querySelector('.dash-benchmark').textContent.includes('No benchmark results yet')")
                 qa_view("overview",".research-hero","Overview")
                 shot("preview-home.png")
+                assert js("document.querySelectorAll('.nav-item').length")==11
+                assert js("document.querySelector('.candidate-badge').textContent.includes('candidate')")==("RELEASE_CANDIDATE=true" in (ROOT/"static/app.js").read_text(encoding="utf-8").replace(" ",""))
+                assert js("document.fonts.check('500 14px Inter')")
+                for w,h in ((390,844),(320,640)):
+                    call("Emulation.setDeviceMetricsOverride",{"width":w,"height":h,"deviceScaleFactor":1,"mobile":True})
+                    time.sleep(.15)
+                    js("document.querySelector('.nav-toggle').focus()")
+                    call("Input.dispatchKeyEvent",{"type":"rawKeyDown","key":" ","code":"Space","windowsVirtualKeyCode":32})
+                    call("Input.dispatchKeyEvent",{"type":"keyUp","key":" ","code":"Space","windowsVirtualKeyCode":32})
+                    wait_for(lambda:js("document.querySelector('.nav-toggle').getAttribute('aria-expanded')==='true'"))
+                    assert js("document.querySelectorAll('.nav-expanded .nav-item').length===11")
+                    assert js("document.documentElement.scrollWidth<=innerWidth+1")
+                    shot(f"qa-all-tools-{w}.png")
+                    call("Input.dispatchKeyEvent",{"type":"rawKeyDown","key":"Escape","code":"Escape","windowsVirtualKeyCode":27})
+                    call("Input.dispatchKeyEvent",{"type":"keyUp","key":"Escape","code":"Escape","windowsVirtualKeyCode":27})
+                    assert js("document.querySelector('.nav-toggle').getAttribute('aria-expanded')==='false' && document.activeElement===document.querySelector('.nav-toggle')")
+                js("document.querySelector('.nav-toggle').click()")
+                js("Array.from(document.querySelectorAll('.nav-item')).find(b=>b.textContent==='Data').click()")
+                wait_for(lambda:js("document.querySelector('[aria-current=page]')?.textContent==='Data' && !!document.querySelector('.dataset-grid')"))
+                assert js("document.querySelector('.nav-toggle').getAttribute('aria-expanded')==='false'")
+                js("goHome()")
+                wait_for(lambda:js("!!document.querySelector('.research-hero')"))
+                call("Emulation.setDeviceMetricsOverride",{"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
+                print("New navigation: all 11 tools, real Space and Escape, 320/390px menus and actual Data navigation.")
                 js("document.querySelector('button[onclick=\"goCatalog()\"]').click()")
                 wait_for(lambda: js("document.querySelectorAll('.model-card').length>0"))
                 print("Model library cards:", js("document.querySelectorAll('.model-card').length"))
@@ -264,13 +289,37 @@ uvicorn.run(main.app,host='127.0.0.1',port=int(sys.argv[1]))
                 assert js("document.querySelector('[data-sq=\"28\"] .piece').alt")=="n"
                 assert js("document.querySelectorAll('.play-board .last').length")==2
                 call("Emulation.setEmulatedMedia", {"features":[]})
+                assert js("document.querySelector('[data-captures=black]').dataset.advantage")== "1"
+                assert js("document.querySelectorAll('[data-captures=black] .captured-piece').length")==1
+                assert js("document.querySelector('[data-captures=black] .material-advantage').textContent")=="+1"
+                assert js("document.querySelector('[data-captures=black] img').src.endsWith('/wP.svg')")
+                assert js("document.querySelectorAll('[data-captures=white] .captured-piece').length")==0
+                js("send({type:'set_eval',on:true})")
+                wait_for(lambda:js("!!document.querySelector('.evalbar')"))
+                def aligned_eval():
+                    return js("(()=>{const a=document.querySelector('.evalbar').getBoundingClientRect(),b=document.querySelector('.play-board').getBoundingClientRect();return Math.abs(a.top-b.top)<2 && Math.abs(a.bottom-b.bottom)<2})()")
+                assert aligned_eval(), "Evaluation bar not aligned with the board"
+                assert js("getComputedStyle(document.querySelector('.evalbar .black')).backgroundColor")== "rgb(74, 83, 80)"
+                shot("preview-eval-captures.png")
+                js("flipGame()")
+                assert js("document.querySelector('.evalbar').classList.contains('flipped')")
+                assert js("document.querySelectorAll('.playerbar')[0].querySelector('[data-captures=white]')!==null")
+                js("flipGame()")
+                call("Emulation.setDeviceMetricsOverride",{"width":390,"height":844,"deviceScaleFactor":1,"mobile":True})
+                assert aligned_eval()
+                shot("preview-eval-captures-mobile.png")
+                call("Emulation.setDeviceMetricsOverride",{"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
+                js("send({type:'set_eval',on:false})")
+                wait_for(lambda:js("!document.querySelector('.evalbar')"))
                 # Replay remains anchored across clock snapshots and Live restores the position.
                 js("viewPly(1)")
                 wait_for(lambda: js("document.querySelector('.game-status').textContent.includes('REPLAY')"))
                 time.sleep(.7)
                 assert js("document.querySelector('.game-status').textContent.includes('e2 to e4')")
+                assert js("document.querySelectorAll('.captured-piece').length")==0
                 js("document.querySelector('.replay-buttons button:nth-child(3)').click()")
                 wait_for(lambda: js("document.querySelector('.game-status').textContent.includes('f6 to e4')"))
+                assert js("document.querySelector('[data-captures=black]').dataset.advantage")== "1"
                 shot("preview-play-castle.png")
                 for w,h,mobile in ((1366,768,False),(1024,768,False),(768,1024,True),(360,800,True),(320,640,True),(412,915,True)):
                     call("Emulation.setDeviceMetricsOverride", {"width":w,"height":h,"deviceScaleFactor":1,"mobile":mobile})
@@ -753,7 +802,11 @@ uvicorn.run(main.app,host='127.0.0.1',port=int(sys.argv[1]))
                     doc=call("DOM.getDocument")["root"]["nodeId"]
                     target=call("DOM.querySelector",{"nodeId":doc,"selector":"input[type=file]"})["nodeId"]
                     assert target
+                    notebook_epoch=js("Number(document.querySelector('.notebook-workspace')?.dataset.importEpoch||0)") if path.suffix.lower()==".ipynb" else None
                     call("DOM.setFileInputFiles",{"nodeId":target,"files":[str(path)]})
+                    if notebook_epoch is not None:
+                        wait_for(lambda:js("Number(document.querySelector('.notebook-workspace')?.dataset.importEpoch||0)>"+str(notebook_epoch)))
+                        assert js("document.querySelector('.notebook-workspace .graph-panel-head h2').textContent")==path.stem
                 import_file(notebook_file)
                 wait_for(lambda:js("document.querySelectorAll('[data-nb-index]').length>10"))
                 js("document.querySelector('button[onclick=\"notebookWorkflow()\"]').click()")
@@ -1028,7 +1081,78 @@ uvicorn.run(main.app,host='127.0.0.1',port=int(sys.argv[1]))
                 call("Emulation.setEmulatedMedia",{"features":[{"name":"prefers-reduced-motion","value":"reduce"}]})
                 assert js("parseFloat(getComputedStyle(document.querySelector('.graph-edge-trace')).animationDuration)<=.001")
                 call("Emulation.setEmulatedMedia",{"features":[]})
-                print("Design-system smoke: real dashboard records, active navigation, selected graph trace and reduced-motion preference.")
+                assert js("!document.getElementById('graph-auto-arrange').disabled")
+                # A user can reset a manually moved graph, undo the change, then
+                # press Auto arrange again in automatic layout to fit the canvas.
+                js("document.querySelector('[data-graph-node] .graph-move-handle').focus()")
+                call("Input.dispatchKeyEvent",{"type":"keyDown","key":"ArrowRight","code":"ArrowRight","windowsVirtualKeyCode":39})
+                call("Input.dispatchKeyEvent",{"type":"keyUp","key":"ArrowRight","code":"ArrowRight","windowsVirtualKeyCode":39})
+                wait_for(lambda:js("document.querySelector('.graph-layout-status')?.textContent.includes('custom')"))
+                js("document.getElementById('graph-auto-arrange').click()")
+                wait_for(lambda:js("document.querySelector('.graph-layout-status')?.textContent.includes('automatic')"))
+                assert js("!document.getElementById('graph-auto-arrange').disabled")
+                js("document.getElementById('graph-undo').click()")
+                wait_for(lambda:js("document.querySelector('.graph-layout-status')?.textContent.includes('custom')"))
+                js("document.getElementById('graph-auto-arrange').click()")
+                wait_for(lambda:js("document.querySelector('.graph-layout-status')?.textContent.includes('automatic')"))
+                time.sleep(.1)
+                js("graphZoom(.15);document.getElementById('graph-auto-arrange').click()")
+                time.sleep(.2)
+                assert js("!document.getElementById('graph-auto-arrange').disabled")
+                assert js("document.querySelector('.graph-layout-status').textContent.includes('automatic')")
+                shot("preview-auto-arrange.png")
+                # Full-screen is the same editable graph, not a second read-only image.
+                js("document.getElementById('graph-fullscreen-open').scrollIntoView({block:'center'})")
+                box=js("(()=>{const r=document.getElementById('graph-fullscreen-open').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()")
+                call("Input.dispatchMouseEvent",{"type":"mousePressed","button":"left","buttons":1,"clickCount":1,**box})
+                call("Input.dispatchMouseEvent",{"type":"mouseReleased","button":"left","buttons":0,"clickCount":1,**box})
+                wait_for(lambda:js("!!document.querySelector('.graph-screen')"))
+                assert js("(()=>{const r=document.querySelector('.graph-screen').getBoundingClientRect();return r.x===0&&r.y===0&&r.width===innerWidth&&r.height===innerHeight})()")
+                assert js("document.querySelector('.graph-screen.show-library.show-inspector')!==null")
+                assert js("document.querySelector('.research-nav').inert")
+                before=js("document.querySelectorAll('[data-graph-node]').length")
+                js("document.getElementById('graph-add-kind').value='relu';document.querySelector('.graph-palette>.primary').click()")
+                wait_for(lambda:js("document.querySelectorAll('[data-graph-node]').length==="+str(before+1)))
+                wait_for(lambda:js("document.getElementById('graph-valid').textContent!=='Checking.'"))
+                assert js("!!document.querySelector('.graph-screen')")
+                js("document.getElementById('graph-node-name').value='Full-screen test layer';document.getElementById('graph-node-name').dispatchEvent(new Event('change'))")
+                wait_for(lambda:js("Array.from(document.querySelectorAll('[data-graph-node] strong')).some(e=>e.textContent==='Full-screen test layer')"))
+                assert js("document.querySelector('.graph-screen.show-library.show-inspector')!==null")
+                wait_for(lambda:js("document.getElementById('graph-valid').textContent!=='Checking.'"))
+                js("Array.from(document.querySelectorAll('[data-graph-node]')).find(n=>n.querySelector('strong').textContent==='Full-screen test layer').querySelector('.graph-move-handle').focus()")
+                call("Input.dispatchKeyEvent",{"type":"keyDown","key":"ArrowRight","code":"ArrowRight","windowsVirtualKeyCode":39})
+                call("Input.dispatchKeyEvent",{"type":"keyUp","key":"ArrowRight","code":"ArrowRight","windowsVirtualKeyCode":39})
+                wait_for(lambda:js("document.querySelector('.graph-layout-status').textContent.includes('custom')"))
+                js("document.getElementById('graph-auto-arrange').click()")
+                wait_for(lambda:js("document.querySelector('.graph-layout-status').textContent.includes('automatic')"))
+                js("document.getElementById('graph-full-save').click()")
+                wait_for(lambda:js("!!document.querySelector('.graph-inspector .graph-saved')"))
+                assert js("!!document.querySelector('.graph-screen')")
+                shot("preview-fullscreen-editor.png")
+                width=js("document.querySelector('.graph-viewport').clientWidth")
+                js("document.getElementById('graph-full-library').click();document.getElementById('graph-full-inspector').click()")
+                time.sleep(.25)
+                assert js("getComputedStyle(document.querySelector('.graph-palette')).display==='none'&&getComputedStyle(document.querySelector('.graph-inspector')).display==='none'")
+                assert js("document.querySelector('.graph-viewport').clientWidth")>width
+                assert js("document.querySelectorAll('[data-graph-node]').length")==before+1
+                assert js("(()=>{const v=document.querySelector('.graph-viewport').getBoundingClientRect();return Array.from(document.querySelectorAll('[data-graph-node]')).every(n=>{const r=n.getBoundingClientRect();return r.top>=v.top-2&&r.bottom<=v.bottom+2&&r.left>=v.left-2&&r.right<=v.right+2})})()")
+                shot("preview-fullscreen-diagram.png")
+                qa_view("graph-fullscreen",".graph-screen","Studio")
+                call("Emulation.setDeviceMetricsOverride",{"width":390,"height":844,"deviceScaleFactor":1,"mobile":True})
+                time.sleep(.2)
+                js("document.getElementById('graph-full-library').click()")
+                assert js("getComputedStyle(document.querySelector('.graph-palette')).display!=='none'")
+                js("document.getElementById('graph-full-inspector').click()")
+                assert js("getComputedStyle(document.querySelector('.graph-palette')).display==='none' && getComputedStyle(document.querySelector('.graph-inspector')).display!=='none'")
+                shot("preview-fullscreen-mobile-inspector.png")
+                js("document.getElementById('graph-full-inspector').click()")
+                js("document.getElementById('graph-fullscreen-close').click()")
+                wait_for(lambda:js("!document.querySelector('.graph-screen')&&!document.body.classList.contains('graph-screen-open')"))
+                assert js("document.querySelectorAll('[data-graph-node]').length")==before+1
+                assert js("!document.querySelector('.research-nav').inert")
+                call("Emulation.setDeviceMetricsOverride",{"width":1440,"height":1000,"deviceScaleFactor":1,"mobile":False})
+                print("Fullscreen editor: expanded canvas, add/edit real layer, collapse panels for screenshot, responsive mobile drawers, exit without losing edits.")
+                print("Design-system smoke: real dashboard records, active navigation, selected graph trace and reduced-motion preference; working Auto arrange and undo.")
                 # Final release-wide checks: do not ignore browser runtime exceptions.
                 assert not runtime_errors, runtime_errors
                 (output/"release-qa.json").write_text(json.dumps({"version":expected_version,"screens":qa_results,"runtime_errors":runtime_errors},indent=2),encoding="utf-8")
@@ -1047,4 +1171,3 @@ uvicorn.run(main.app,host='127.0.0.1',port=int(sys.argv[1]))
 
 if __name__ == "__main__":
     run()
-

@@ -84,6 +84,18 @@ class TrainingStage(BaseModel):
     hub_source:HubSource|None=None
     archive_source:ArchiveSource|None=None
 
+    @model_validator(mode="after")
+    def normalize_pgn_path(self):
+        # Windows Explorer's Copy as path includes surrounding double quotes.
+        # Normalize just a matching outer pair; do not resolve against server disk.
+        path=self.params.get("pgn_path")
+        if self.kind=="supervised" and isinstance(path,str):
+            path=path.strip()
+            if len(path)>=2 and path[0]==path[-1] and path[0] in ('"',"'"):
+                path=path[1:-1]
+            self.params["pgn_path"]=path
+        return self
+
 
 class TrainingArchitecture(BaseModel):
     model_config=ConfigDict(extra="forbid")

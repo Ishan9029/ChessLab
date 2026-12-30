@@ -160,3 +160,23 @@ def test_zstandard_optional_import_before_network(monkeypatch):
     source=ArchiveSource(url="https://example.org/games.pgn.zst",format="zstd").model_dump()
     with pytest.raises(RuntimeError,match="optional zstandard"):
         list(iter_archive_eligible_games(source,NoNetwork()))
+
+def test_zstandard_lichess_window_and_oversized_frame_rejection():
+    import zstandard as z
+    # Unknown content size yields a normal frame with an explicit window descriptor.
+    # Enlarge only that descriptor; compressed data remains a small PGN sample.
+    frame=z.ZstdCompressor(write_content_size=False).compress(PGN)
+    assert frame[:4]==bytes.fromhex("28b52ffd") and not frame[4]&32
+    def window(log):
+        return frame[:5]+bytes([(log-10)<<3])+frame[6:]
+    source=ArchiveSource(url="https://example.org/games.pgn.zst",format="zstd",max_games=2,network_mib=1,expanded_mib=1).model_dump()
+    skippable=bytes.fromhex("502a4d1804000000")+b"test"
+    good=window(23)
+    assert z.get_frame_parameters(good).window_size==8*1024*1024
+    reader=MockOpener(skippable+good)
+    assert len(list(iter_archive_eligible_games(source,reader)))==2
+    assert reader.transferred<=1024*1024
+    oversized=window(25)
+    assert z.get_frame_parameters(oversized).window_size==32*1024*1024
+    with pytest.raises(ValueError,match="safe 16 MiB compression window"):
+        list(iter_archive_eligible_games(source,MockOpener(oversized)))

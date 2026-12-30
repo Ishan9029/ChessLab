@@ -55,9 +55,10 @@ class Instance:
 class VersionLab:
     def __init__(self,repo=ROOT,workspace=None):
         self.repo=Path(repo).resolve()
-        self.original=self.repo.parent/"chesslab"
+        self.original=Path(os.environ.get("CHESSLAB_ASSET_ROOT", str(self.repo.parent/"chesslab"))).resolve()
         self.workspace=(Path(workspace) if workspace else self.repo.parent/"chesslab-version-tests").resolve()
-        self.python=self.original/"venv"/"Scripts"/"python.exe"
+        legacy_python=self.original/"venv"/"Scripts"/"python.exe"
+        self.python=Path(os.environ.get("CHESSLAB_PYTHON",str(legacy_python if legacy_python.is_file() else Path(sys.executable))))
         if not self.python.is_file():
             raise LabError("Original ChessLab virtual environment not found; no installation attempted.")
         if self.workspace == self.repo or self.workspace == self.original or self.repo in self.workspace.parents or self.original in self.workspace.parents:
@@ -214,7 +215,7 @@ class VersionLab:
             env=os.environ.copy()
             env.pop("DATABASE_URL",None)
             env.update(PYTHONDONTWRITEBYTECODE="1",PYTHONPATH=str(path),CUDA_VISIBLE_DEVICES="-1",
-                       CHESSLAB_ENGINE_DIR=str(self.original/"engines"),CHESSLAB_MODEL_DIR=str(self.original/"model"),
+                       CHESSLAB_ENGINE_DIR=env.get("CHESSLAB_ENGINE_DIR",str(self.original/"engines")),CHESSLAB_MODEL_DIR=env.get("CHESSLAB_MODEL_DIR",str(self.original/"model")),
                        CHESSLAB_DB=str(data/"games.sqlite3"))
             port=free_port()
             env["PORT"]=str(port)

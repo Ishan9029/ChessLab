@@ -1,26 +1,22 @@
-# Start ChessLab so other devices on your Wi-Fi can connect.
+# Explicitly requested LAN launch; never install into global Python or open a firewall.
+$ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
-Set-Location $Root
-$env:PYTHONPATH = $Root
-
-if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
-    Write-Error "Python is not on PATH."
-    exit 1
+Set-Location -LiteralPath $Root
+$Original = Join-Path (Split-Path -Parent $Root) "chesslab"
+$Python = Join-Path $Root "venv\Scripts\python.exe"
+if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) {
+    $Python = Join-Path $Original "venv\Scripts\python.exe"
 }
-
-python -m pip install -q -r "$Root\requirements.txt"
-if (Get-Command npm -ErrorAction SilentlyContinue) {
-    if (Test-Path "$Root\web\package.json") {
-        Push-Location "$Root\web"
-        npm install
-        npm run build
-        Pop-Location
-    }
+if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) {
+    throw "ChessLab virtual environment is missing; no global installation attempted."
 }
-
-Write-Host ""
-Write-Host "Allow inbound TCP 8000 in Windows Firewall (Private) if phones cannot connect:"
-Write-Host '  New-NetFirewallRule -DisplayName "ChessLab 8000" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow -Profile Private'
-Write-Host ""
-
-python -m uvicorn server.main:app --host 0.0.0.0 --port 8000
+$LocalDeps = Join-Path $Root "data\runtime-deps"
+$env:PYTHONPATH = if (Test-Path -LiteralPath $LocalDeps -PathType Container) { "$Root;$LocalDeps" } else { $Root }
+$env:PYTHONDONTWRITEBYTECODE = "1"
+$env:CHESSLAB_ENGINE_DIR = Join-Path $Original "engines"
+$env:CHESSLAB_MODEL_DIR = Join-Path $Original "model"
+$env:CHESSLAB_DB = Join-Path $Root "data\lan-games.sqlite3"
+Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue
+Write-Host "LAN mode: port 8000, separate local history. No firewall changes made."
+& $Python -B -m uvicorn server.main:app --host 0.0.0.0 --port 8000
+exit $LASTEXITCODE

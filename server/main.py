@@ -22,6 +22,7 @@ if str(ROOT) not in sys.path:
 
 from core.config import TIME_CONTROLS, find_stockfish, list_models  # noqa: E402
 from core.engine.base import EngineUnavailable  # noqa: E402
+from core.engine.uci_player import SharedUciPlayer  # noqa: E402
 from server import db  # noqa: E402
 from server.datasets import DatasetRequest, inspect_dataset  # noqa: E402
 from server.hub_source import HubSource, inspect_hub  # noqa: E402
@@ -63,9 +64,12 @@ async def lifespan(app: FastAPI):
     print("  ChessLab")
     print(f"  Local:  http://127.0.0.1:{port}")
     print(f"  LAN:    http://{ip}:{port}")
-    print(f"  Live games cap: {MAX_CONCURRENT_GAMES}")
+    print(f"  Live games cap: {MAX_CONCURRENT_GAMES or 'not configured'}")
     print()
-    yield
+    try:
+        yield
+    finally:
+        SharedUciPlayer.shutdown_all()
 
 
 app = FastAPI(title="ChessLab", lifespan=lifespan)
@@ -74,10 +78,32 @@ diagnostics = DiagnosticManager(db.DB_PATH.parent / "diagnostics")
 studio = DesignStore(db.DB_PATH.parent / "designs")
 graphs = GraphStore(db.DB_PATH.parent / "graphs")
 _resource_lock = threading.Lock()
+_preview_lock = threading.Lock()
+_design_lock = threading.Lock()
+
+
+def bounded_preview(fn, source):
+    if os.getenv("CHESSLAB_PUBLIC_DEMO") != "1":
+        return fn(source)
+    if not _preview_lock.acquire(blocking=False):
+        raise HTTPException(429, "Another sample preview is running. Try again shortly.")
+    try:
+        return fn(source)
+    finally:
+        _preview_lock.release()
+
+
+def bounded_save(store, design):
+    if os.getenv("CHESSLAB_PUBLIC_DEMO") != "1":
+        return store.save(design)
+    with _design_lock:
+        if sum(1 for _ in store.folder.glob("*.json")) >= 120:
+            raise HTTPException(429, "Shared demonstration design storage is full. Export your design and use the local application.")
+        return store.save(design)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=[] if os.getenv("CHESSLAB_PUBLIC_DEMO") == "1" else ["*"],
+    allow_credentials=os.getenv("CHESSLAB_PUBLIC_DEMO") != "1",
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -86,10 +112,40 @@ app.add_middleware(
 
 
 
+
+class PublicRequestLimit:
+    def __init__(self, app):
+        self.app = app
+    async def __call__(self, scope, receive, send):
+        if os.getenv("CHESSLAB_PUBLIC_DEMO") != "1" or scope["type"] != "http" or scope.get("method") not in ("POST", "PUT", "PATCH"):
+            return await self.app(scope, receive, send)
+        chunks = bytearray()
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            body = message.get("body", b"")
+            if len(chunks) + len(body) > 1024 * 1024:
+                return await JSONResponse({"detail": "This demo accepts at most 1 MiB per request."}, status_code=413)(scope, receive, send)
+            chunks.extend(body)
+            if not message.get("more_body", False):
+                break
+        delivered = False
+        async def replay():
+            nonlocal delivered
+            if not delivered:
+                delivered = True
+                return {"type": "http.request", "body": bytes(chunks), "more_body": False}
+            return await receive()
+        return await self.app(scope, replay, send)
+
+app.add_middleware(PublicRequestLimit)
+
+
 @app.post("/api/datasets/archive-preview")
 def archive_preview(source: ArchiveSource):
     try:
-        return inspect_archive_preview(source)
+        return bounded_preview(inspect_archive_preview, source)
     except ValueError as exc:
         raise HTTPException(422,str(exc)) from exc
 
@@ -105,14 +161,14 @@ def hub_validate(source: HubSource):
 @app.post("/api/datasets/hub-preview")
 def hub_preview(source: HubSource):
     try:
-        return inspect_hub(source)
+        return bounded_preview(inspect_hub, source)
     except ValueError as exc:
         raise HTTPException(422,str(exc)) from exc
 
 @app.post("/api/datasets/inspect")
 def dataset_inspect(request: DatasetRequest):
     try:
-        return inspect_dataset(request)
+        return bounded_preview(inspect_dataset, request)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -150,7 +206,7 @@ def graph_list():
 
 @app.post("/api/graph/designs", status_code=201)
 def graph_save(graph: Graph):
-    try:return graphs.save(graph)
+    try:return bounded_save(graphs, graph)
     except KeyError:raise HTTPException(404,"Parent graph not found") from None
 
 
@@ -178,7 +234,7 @@ def studio_list():
 @app.post("/api/studio/designs", status_code=201)
 def studio_save(design: Design):
     try:
-        return studio.save(design)
+        return bounded_save(studio, design)
     except KeyError:
         raise HTTPException(404,"Parent design not found") from None
 
@@ -195,7 +251,9 @@ def studio_get(identifier: str):
 def health():
     return {
         "ok": True,
-        "lan": lan_ipv4(),
+        "version": "5.0",
+        "lan": None if os.getenv("CHESSLAB_PUBLIC_DEMO") == "1" else lan_ipv4(),
+        "publicDemo": os.getenv("CHESSLAB_PUBLIC_DEMO") == "1",
         "liveGames": manager.live_count(),
         "maxGames": MAX_CONCURRENT_GAMES,
         "stockfish": bool(find_stockfish()),
@@ -206,8 +264,8 @@ def health():
 @app.get("/api/engines")
 def engines():
     return {
-        "engines": [e.public() for e in list_engines()],
-        "timeControls": [{"label": l, "seconds": s} for l, s in TIME_CONTROLS],
+        "engines": [e.public() for e in list_engines() if os.getenv("CHESSLAB_PUBLIC_DEMO") != "1" or e.public().get("available")],
+        "timeControls": [{"label": l, "seconds": s} for l, s in TIME_CONTROLS if os.getenv("CHESSLAB_PUBLIC_DEMO") != "1" or s in (60,180,600)],
     }
 
 
@@ -215,7 +273,7 @@ def engines():
 def create_game(body: dict = Body(...)):
     try:
         with _resource_lock:
-            if benchmarks.active or diagnostics.active:
+            if (benchmarks.active or diagnostics.active) and os.getenv("CHESSLAB_PUBLIC_DEMO") != "1":
                 raise BusyError("A benchmark or diagnostic run is active; wait or cancel it.")
             session = manager.create(body)
     except BusyError as exc:
@@ -236,8 +294,10 @@ def benchmark_list():
 def benchmark_start(request: BenchmarkRequest):
     try:
         with _resource_lock:
-            if manager.live_count() or diagnostics.active:
-                raise BenchmarkBusy("End active games and diagnostics before starting a benchmark.")
+            if diagnostics.active or (manager.live_count() and os.getenv("CHESSLAB_PUBLIC_DEMO") != "1"):
+                raise BenchmarkBusy("Wait for diagnostic runs to finish before starting a benchmark.")
+            if os.getenv("CHESSLAB_PUBLIC_DEMO") == "1" and (request.games != 2 or request.max_plies > 40 or max(request.engine_a.level, request.engine_b.level) > 1):
+                raise HTTPException(400, "Free public demo supports two paired games, up to 40 plies and quick strength presets. Run larger experiments locally.")
             return benchmarks.start(request)
     except BenchmarkBusy as exc:
         raise HTTPException(409, str(exc)) from exc
@@ -295,8 +355,10 @@ def diagnostic_list():
 def diagnostic_start(request: DiagnosticRequest):
     try:
         with _resource_lock:
-            if manager.live_count() or benchmarks.active:
-                raise BenchmarkBusy("End active games and benchmarks before starting diagnostics.")
+            if benchmarks.active or (manager.live_count() and os.getenv("CHESSLAB_PUBLIC_DEMO") != "1"):
+                raise BenchmarkBusy("Wait for benchmark runs to finish before starting diagnostics.")
+            if os.getenv("CHESSLAB_PUBLIC_DEMO") == "1" and max(request.engine_a.level, request.engine_b.level) > 1:
+                raise HTTPException(400, "Public demo diagnostics use the quick strength presets. Full presets are available locally.")
             return diagnostics.start(request)
     except BenchmarkBusy as exc:
         raise HTTPException(409,str(exc)) from exc
@@ -404,7 +466,7 @@ async def game_ws(websocket: WebSocket, game_id: str):
                 continue
             typ = msg.get("type")
             if typ == "move":
-                ok = apply_uci(session, str(msg.get("uci", "")))
+                ok = await asyncio.to_thread(apply_uci, session, str(msg.get("uci", "")))
                 if not ok:
                     payload = session.snapshot()
                     payload["type"] = "error"
@@ -423,7 +485,7 @@ async def game_ws(websocket: WebSocket, game_id: str):
             elif typ == "set_eval":
                 session.eval_on = bool(msg.get("on"))
                 if session.eval_on and session.eval_engine is None:
-                    manager._attach_eval(session)
+                    await asyncio.to_thread(manager._attach_eval, session)
                 await _broadcast(session)
             elif typ == "view_ply":
                 session.match.go_to_ply(int(msg.get("ply", 0)))

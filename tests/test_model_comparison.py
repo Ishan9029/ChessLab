@@ -70,4 +70,3 @@ def test_missing_checkpoint_is_error_not_silent_fallback(model_api):
     assert "missing.pt" in response.json()["detail"]
     assert manager.live_count() == 0
     assert "missing.pt" not in loaded
-

@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 from core.config import ALPHAZERO_LEVELS, STOCKFISH_LEVELS, list_models
 from core.engine.alphazero.player import AlphaZeroPlayer
 from core.engine.base import EngineUnavailable
-from core.engine.uci_player import UciPlayer
+from core.engine.uci_player import SharedUciPlayer, UciPlayer
 from server.registry import get_engine
 from server.sessions import Seat
 
@@ -435,12 +435,21 @@ class BenchmarkManager:
                     loaded[key] = player
                 player = loaded[key]
             else:
-                player = UciPlayer(str(path),spec["name"])
+                player = (SharedUciPlayer if os.getenv("CHESSLAB_PUBLIC_DEMO") == "1" else UciPlayer)(str(path),spec["name"])
                 player.start()
                 player.new_game()
             return Seat("engine",spec["name"],engine_id=spec["id"],level_index=spec["level"],
                         model_file=spec["model_file"],player=player)
         factory = self.seat_factory or create_seat
+        timed_out = threading.Event()
+        timer = None
+        if os.getenv("CHESSLAB_PUBLIC_DEMO") == "1":
+            def expire():
+                timed_out.set()
+                cancel.set()
+            timer = threading.Timer(90, expire)
+            timer.daemon = True
+            timer.start()
         try:
             record["status"] = "running"
             self._write(record)
@@ -481,9 +490,13 @@ class BenchmarkManager:
             record["status"] = "completed"
         except Cancelled:
             record["status"] = "cancelled"
+            if timed_out.is_set():
+                record["error"] = "Public demo time budget reached; partial games are excluded."
         except Exception as exc:
             record["status"], record["error"] = "failed", str(exc)[:500]
         finally:
+            if timer is not None:
+                timer.cancel()
             for player in loaded.values():
                 player.close()
             record["finished_at"] = now()

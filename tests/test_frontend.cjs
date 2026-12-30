@@ -43,6 +43,7 @@ test("Arena allows independent model selections and sends both to API", async ()
 });
 
 
+
 test("Human-facing names keep exact engine and checkpoint identities distinct",()=>{
  const source=fs.readFileSync(path.join(__dirname,"../static/app.js"),"utf8");
  const context=vm.createContext({document:{getElementById(){return {innerHTML:""}}},window:{},alert(){}});

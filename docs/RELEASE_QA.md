@@ -33,3 +33,6 @@ QA is a repeated gate, never a substitute for real user testing, broader browser
 The browser suite uses controlled Hub API row payloads by default to avoid repeatedly contacting a public service. Set CHESSLAB_SMOKE_LIVE_HUB=1 when changing external API integration to verify one real bounded preview; record remote service limitations separately.
 
 The official archive preview uses controlled decoded PGN samples in routine browser regression. Set CHESSLAB_SMOKE_LIVE_ARCHIVE=1 to verify one real bounded public archive sample when changing this integration. Run scripts/smoke-archive-live.py separately for a measured real ZIP Range-reader probe.
+
+## Special design candidate approval gate
+For the pending 5.0 visual overhaul, complete full regression and inspect actual desktop and mobile screens in the isolated feature worktree; keep the candidate version marker explicit, the branch unmerged and v5.0 absent from immutable releases. The owner must see the separate local candidate and explicitly approve before removing the candidate status, performing final release verification, merging or tagging. Do not resume functional feature iterations while approval is pending. See the design research record for exact evidence and limitations.

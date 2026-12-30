@@ -1,6 +1,7 @@
 """Versioned exact chess position suites, with rules-based proofs."""
 from __future__ import annotations
 
+import os
 import threading
 import time
 from uuid import uuid4
@@ -11,7 +12,7 @@ from pydantic import BaseModel
 
 from core.config import ALPHAZERO_LEVELS, STOCKFISH_LEVELS
 from core.engine.alphazero.player import AlphaZeroPlayer
-from core.engine.uci_player import UciPlayer
+from core.engine.uci_player import SharedUciPlayer, UciPlayer
 from core.engine.base import EngineUnavailable
 from server.benchmarks import BenchmarkManager, Competitor, BenchmarkBusy, Cancelled, fingerprint, now, resolve
 
@@ -196,7 +197,7 @@ def make_player(spec, path):
         player = AlphaZeroPlayer(path)
         player.load()
     else:
-        player = UciPlayer(str(path), spec["name"])
+        player = (SharedUciPlayer if os.getenv("CHESSLAB_PUBLIC_DEMO") == "1" else UciPlayer)(str(path), spec["name"])
         player.start()
     return player
 
@@ -244,6 +245,15 @@ class DiagnosticManager(BenchmarkManager):
 
     def _diagnose(self, record, a_path, b_path, suite, cancel):
         players={}
+        timed_out=threading.Event()
+        timer=None
+        if os.getenv("CHESSLAB_PUBLIC_DEMO") == "1":
+            def expire():
+                timed_out.set()
+                cancel.set()
+            timer=threading.Timer(70,expire)
+            timer.daemon=True
+            timer.start()
         def identity(path):
             stat=path.stat()
             return stat.st_size,stat.st_mtime_ns
@@ -274,9 +284,13 @@ class DiagnosticManager(BenchmarkManager):
             record["status"]="completed"
         except Cancelled:
             record["status"]="cancelled"
+            if timed_out.is_set():
+                record["error"]="Public demo time budget reached."
         except Exception as exc:
             record["status"],record["error"]="failed",str(exc)[:500]
         finally:
+            if timer is not None:
+                timer.cancel()
             for player in players.values():
                 try: player.close()
                 except Exception: pass

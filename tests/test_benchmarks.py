@@ -166,6 +166,46 @@ def test_claimed_repetition_is_a_scored_draw():
     summary=bench.summarize([game])
     assert summary["draws"]==1 and summary["a_score"]==summary["b_score"]==.5
 
+
+def test_public_benchmark_bounds_and_live_game_coexist(monkeypatch, tmp_path):
+    monkeypatch.setenv("CHESSLAB_PUBLIC_DEMO", "1")
+    monkeypatch.setattr(sessions, "PUBLIC_DEMO", True)
+    monkeypatch.setattr(sessions, "MAX_CONCURRENT_GAMES", 0)
+    p = tmp_path / "model"
+    p.write_bytes(b"benchmark fixture")
+    monkeypatch.setattr(bench, "resolve", lambda spec: (competitor(spec.model_file), p))
+    entered = threading.Event()
+    class SlowPlayer:
+        def choose_move(self, board, level, *, cancel):
+            entered.set()
+            cancel.wait(timeout=4)
+            return EngineMove(next(iter(board.legal_moves)))
+    bm = bench.BenchmarkManager(tmp_path / "runs", seat_factory=factory(SlowPlayer))
+    gm = sessions.GameManager()
+    monkeypatch.setattr(main, "benchmarks", bm)
+    monkeypatch.setattr(main, "manager", gm)
+    c = TestClient(main.app)
+    req = {"engine_a":{"id":"alphazero","model_file":"A","level":0},
+           "engine_b":{"id":"alphazero","model_file":"B","level":0}, "games":2, "max_plies":20}
+    assert c.post("/api/benchmarks",json={**req,"games":4}).status_code == 400
+    assert c.post("/api/benchmarks",json={**req,"max_plies":80}).status_code == 400
+    prior = c.post("/api/games",json={"mode":"pass_and_play"})
+    assert prior.status_code == 200
+    res = c.post("/api/benchmarks",json=req)
+    assert res.status_code == 202, res.text
+    run_id = res.json()["id"]
+    try:
+        assert entered.wait(2)
+        assert c.post("/api/games",json={"mode":"pass_and_play"}).status_code == 200
+        assert c.post("/api/benchmarks",json=req).status_code == 409
+    finally:
+        c.post("/api/benchmarks/"+run_id+"/cancel")
+        deadline = time.monotonic()+5
+        while bm.active and time.monotonic()<deadline: time.sleep(.02)
+        for g in list(gm.games.values()): gm.drop_if_idle(g)
+    assert not bm.active
+
+
 def test_spectator_positions_are_legal_and_pgn_consistent():
     import io
     frames = []
