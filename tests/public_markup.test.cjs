@@ -13,7 +13,7 @@ const context = vm.createContext({
 const code = fs.readFileSync('static/app.js', 'utf8');
 vm.runInContext(code + `
 const bad = '<img src=x onerror=alert(1)>';
-assert.equal(esc(bad), '&lt;img src=x onerror=alert(1)&gt;');
+assert.equal(escapeHTML(bad), '&lt;img src=x onerror=alert(1)&gt;');
 assert.ok(!playerBar({players:{white:{name:bad}}},'white').includes(bad));
 state.history = [{id:'test', white_name:bad, black_name:'Demo', result:'draw'}];
 renderHistory();

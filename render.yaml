@@ -11,7 +11,7 @@ services:
       - key: CHESSLAB_PUBLIC_DEMO
         value: "1"
       - key: MAX_CONCURRENT_GAMES
-        value: "1"
+        value: "0"
       - key: CHESSLAB_UCI_HASH_MB
         value: "16"
       - key: CHESSLAB_UCI_THREADS

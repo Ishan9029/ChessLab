@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.1 — research workspace
+
+- Added a research-oriented overview, model inventory, and independent comparison selection.
+- Preserves exact checkpoint and strength settings when saving games; missing checkpoint errors no longer silently choose a different model.
+- Hosted demo: removed the fixed game-count limit and shared a single Stockfish process across games, with isolated game tokens and serialized engine operations.
+- Retained public-demo nickname escaping, hidden unavailable models, abandoned-session cleanup, and the CPU-only free deployment.
+- Local QA: 14 automated Python cases, two JavaScript checks, desktop/mobile browser tests with local checkpoint inventory and public-only catalog, three simultaneous real Stockfish games using one process.
+
 ## v1.0 — initial ChessLab release
 
 - Browser chess with pass-and-play, engine opponents, engine-versus-engine arena, clocks, history and evaluation.

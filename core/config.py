@@ -11,11 +11,17 @@ from typing import Optional
 WEB_DIR = Path(__file__).resolve().parents[1]
 REPO_DIR = WEB_DIR.parent
 
-STOCKFISH_PATH = str(WEB_DIR / "engines" / "stockfish" / "stockfish-windows-x86-64-universal.exe")
+# Optional read-only asset roots allow a development checkout to reuse local assets.
+ENGINES_DIR = Path(os.environ.get("CHESSLAB_ENGINE_DIR") or WEB_DIR / "engines")
+STOCKFISH_PATH = str(ENGINES_DIR / "stockfish" / "stockfish-windows-x86-64-universal.exe")
 
-MODEL_DIRS = (WEB_DIR / "model", REPO_DIR / "model")
+_EXTERNAL_MODEL_DIR = os.environ.get("CHESSLAB_MODEL_DIR")
+MODEL_DIRS = (
+    *((Path(_EXTERNAL_MODEL_DIR),) if _EXTERNAL_MODEL_DIR else ()),
+    WEB_DIR / "model",
+    REPO_DIR / "model",
+)
 MODEL_EXTENSIONS = (".pt", ".pth")
-ENGINES_DIR = WEB_DIR / "engines"
 
 
 def find_stockfish() -> Optional[str]:

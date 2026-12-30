@@ -7,7 +7,7 @@ RUN pip install --no-cache-dir -r requirements-base.txt
 COPY . .
 ENV PYTHONPATH=/app PYTHONDONTWRITEBYTECODE=1 \
     STOCKFISH_PATH=/usr/games/stockfish CHESSLAB_PUBLIC_DEMO=1 \
-    MAX_CONCURRENT_GAMES=1 CHESSLAB_UCI_HASH_MB=16 CHESSLAB_UCI_THREADS=1
+    MAX_CONCURRENT_GAMES=0 CHESSLAB_UCI_HASH_MB=16 CHESSLAB_UCI_THREADS=1
 RUN useradd --create-home --uid 10001 chesslab && chown -R chesslab:chesslab /app
 USER chesslab
 EXPOSE 8000

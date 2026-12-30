@@ -20,12 +20,12 @@ from fastapi import WebSocket
 from core.config import ALPHAZERO_LEVELS, STOCKFISH_LEVELS, find_stockfish, list_models
 from core.engine.alphazero.player import AlphaZeroPlayer
 from core.engine.base import EngineUnavailable
-from core.engine.uci_player import UciPlayer
+from core.engine.uci_player import SharedUciPlayer, UciPlayer
 from core.game.match import Match
 from server import db
 from server.registry import get_engine, list_engines
 
-MAX_CONCURRENT_GAMES = int(os.environ.get("MAX_CONCURRENT_GAMES", "2"))
+MAX_CONCURRENT_GAMES = max(0, int(os.environ.get("MAX_CONCURRENT_GAMES", "0")))
 PUBLIC_DEMO = os.getenv("CHESSLAB_PUBLIC_DEMO") == "1"
 
 _az_lock = threading.Lock()
@@ -88,8 +88,10 @@ class GameSession:
 
     def players_public(self) -> dict:
         return {
-            "white": {"name": self.white.name, "engineId": self.white.engine_id, "kind": self.white.kind},
-            "black": {"name": self.black.name, "engineId": self.black.engine_id, "kind": self.black.kind},
+            "white": {"name": self.white.name, "engineId": self.white.engine_id, "kind": self.white.kind,
+                      "modelFile": self.white.model_file, "level": self.white.level_index},
+            "black": {"name": self.black.name, "engineId": self.black.engine_id, "kind": self.black.kind,
+                      "modelFile": self.black.model_file, "level": self.black.level_index},
         }
 
     def human_color(self) -> Optional[str]:
@@ -172,7 +174,10 @@ class GameSession:
                 "end_reason": self.match.end_reason,
                 "pgn": self.pgn(),
                 "time_control": int(self.match.initial_seconds),
-                "extra": {},
+                "extra": {
+                    "white_model_file": self.white.model_file,
+                    "black_model_file": self.black.model_file,
+                },
             }
         )
         self.saved = True
@@ -213,9 +218,9 @@ class GameManager:
                 for g in stale:
                     self.drop_if_idle(g)
                 with self._lock:
-                    if len(self.games) >= MAX_CONCURRENT_GAMES:
+                    if MAX_CONCURRENT_GAMES > 0 and len(self.games) >= MAX_CONCURRENT_GAMES:
                         raise BusyError("The public demo is busy. Try again shortly.")
-            elif self.live_count() >= MAX_CONCURRENT_GAMES:
+            elif MAX_CONCURRENT_GAMES > 0 and self.live_count() >= MAX_CONCURRENT_GAMES:
                 raise BusyError(f"Server is at capacity ({MAX_CONCURRENT_GAMES} live games). Try again in a moment.")
             return self._create(body)
 
@@ -247,7 +252,12 @@ class GameManager:
             b = body.get("engine_b") or {}
             color = (body.get("colors") or "random").lower()
             seat_a = self._engine_seat(a)
-            seat_b = self._engine_seat(b)
+            try:
+                seat_b = self._engine_seat(b)
+            except Exception:
+                if isinstance(seat_a.player, UciPlayer):
+                    seat_a.player.close()
+                raise
             if color == "random":
                 if random.random() < 0.5:
                     white, black = seat_a, seat_b
@@ -297,18 +307,20 @@ class GameManager:
             raise EngineUnavailable("HTTP engine provider is not configured.")
         if info.protocol == "alphazero":
             models = list_models()
-            path = models[0]
-            if model_file:
-                for m in models:
-                    if m.name == model_file:
-                        path = m
-                        break
+            if not models:
+                raise EngineUnavailable("No SONOX checkpoints are available.")
+            path = models[0] if not model_file else next(
+                (m for m in models if m.name == model_file), None
+            )
+            if path is None:
+                raise EngineUnavailable(f"Requested checkpoint is unavailable: {model_file}")
+            seat.model_file = path.name
             seat.player = _az_player(path)
             seat.name = f"{info.name} ({path.name})"
         else:
             if not info.binary:
                 raise EngineUnavailable(f"{info.name} binary missing.")
-            player = UciPlayer(info.binary, info.name)
+            player = (SharedUciPlayer if PUBLIC_DEMO else UciPlayer)(info.binary, info.name)
             player.start()
             player.new_game()
             seat.player = player
@@ -325,7 +337,7 @@ class GameManager:
             session.error = "Eval bar needs Stockfish; it was not found."
             session.eval_on = False
             return
-        ev = UciPlayer(path, "Stockfish Eval")
+        ev = (SharedUciPlayer if PUBLIC_DEMO else UciPlayer)(path, "Stockfish Eval")
         ev.start()
         session.eval_engine = ev
 
@@ -433,7 +445,7 @@ def maybe_engine_move(session: GameSession) -> None:
 
 
 def _run_eval(session: GameSession) -> None:
-    if not session.eval_on or session.eval_engine is None:
+    if session.cancel.is_set() or not session.eval_on or session.eval_engine is None:
         return
     try:
         board = session.match.board.copy()

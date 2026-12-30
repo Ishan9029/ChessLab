@@ -31,6 +31,8 @@ const state = {
     names: { white: "", black: "" },
     engineA: "",
     engineB: "",
+    modelA: "",
+    modelB: "",
     levelA: 2,
     levelB: 2,
     colors: "a_white",
@@ -42,8 +44,6 @@ const state = {
   history: [],
   replay: null,
 };
-
-const esc = (value) => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 function api(path, opts) {
   return fetch(path, {
@@ -120,19 +120,22 @@ function el(html) {
 function render() {
   if (state.view === "home") renderHome();
   else if (state.view === "setup") renderSetup();
+  else if (state.view === "catalog") renderCatalog();
   else if (state.view === "game") renderGame();
   else if (state.view === "history") renderHistory();
   else if (state.view === "replay") renderReplay();
 }
 
 function nav() {
-  return `<div class="topbar">
-    <div class="brand" onclick="goHome()" style="cursor:pointer">Chess<span>Lab</span></div>
-    <div>
+  return `<header class="topbar research-nav">
+    <button class="brand research-brand" onclick="goHome()" aria-label="ChessLab home"><span class="brand-mark">CL</span> Chess<span>Lab</span></button>
+    <nav aria-label="Main navigation">
+      <button class="ghost" onclick="goHome()">Overview</button>
+      <button class="ghost" onclick="goCatalog()">Models</button>
+      <button class="ghost" onclick="openSetup('arena')">Compare</button>
       <button class="ghost" onclick="goHistory()">History</button>
-      <button class="ghost" onclick="goHome()">Home</button>
-    </div>
-  </div>`;
+    </nav>
+  </header>`;
 }
 
 function goHome() {
@@ -142,6 +145,7 @@ function goHome() {
 }
 
 function goHistory() {
+  if (state.ws) { state.ws.close(); state.ws = null; }
   api("/api/games").then((d) => {
     state.history = d.games || [];
     state.view = "history";
@@ -161,27 +165,88 @@ async function loadMeta() {
 }
 
 function renderHome() {
-  const cards = [
-    { mode: "vs_engine", title: "Play vs computer", tag: "You vs engine", blurb: state.health?.publicDemo ? "Play against the available chess engine." : "Face Stockfish, SONOX, or any UCI engine you dropped in." },
-    { mode: "arena", title: "Arena", tag: "Engine vs engine", blurb: "Pit two models against each other with independent strength." },
-    { mode: "pass_and_play", title: "Pass and play", tag: "Two humans", blurb: "Share a screen. Optional nicknames for Player 1 and Player 2." },
-  ];
+  const available = state.engines.filter(e => e.available).length;
+  const checkpoints = state.engines.reduce((sum, e) => sum + (e.models?.length || 0), 0);
   app.innerHTML = nav() + `
-    <div class="hero">
-      <h1>ChessLab</h1>
-      <p>${state.health?.publicDemo ? "Version 1.0 · Public CPU demo. Use pseudonyms; shared history is temporary." : "Play on this laptop or from any device on the Wi‑Fi."}</p>
-    </div>
-    <div class="cards">${cards.map((c) => `
-      <div class="card" onclick="openSetup('${c.mode}')">
-        <div class="tag">${c.tag}</div>
-        <h2>${c.title}</h2>
-        <p>${c.blurb}</p>
-        <span class="chip">${state.health?.liveGames ?? 0} / ${state.health?.maxGames ?? 2} live</span>
-      </div>`).join("")}
-    </div>`;
+    <main class="research-shell">
+      <section class="research-hero">
+        <div class="hero-copy">
+          <div class="eyebrow"><span class="status-dot"></span> RESEARCH WORKSPACE / VERSION 1.1</div>
+          <h1>Research.<br><em>Play stronger.</em></h1>
+          <p>Compare chess engines and model versions in a dedicated workspace. Turn games into evidence for your next experiment.</p>
+          <div class="hero-actions">
+            <button class="primary" onclick="openSetup('arena')">Start a comparison <span aria-hidden="true">↗</span></button>
+            <button class="ghost" onclick="goCatalog()">Explore models</button>
+          </div>
+        </div>
+        <div class="lab-summary">
+          <div class="summary-heading"><span>WORKSPACE STATUS</span><span class="live-tag">● Connected</span></div>
+          <div class="metric-grid">
+            <div><strong>${available}</strong><span>Available engines</span></div>
+            <div><strong>${checkpoints}</strong><span>Local checkpoints</span></div>
+            <div><strong>${state.health?.liveGames ?? 0}${state.health?.maxGames > 0 ? `<small> / ${state.health.maxGames}</small>` : ""}</strong><span>Live sessions</span></div>
+          </div>
+          <div class="summary-note">${state.health?.publicDemo ? "Public demo: shared CPU, temporary public history. Use pseudonyms." : "Live inventory from your server. No benchmark results are assumed."}</div>
+        </div>
+      </section>
+      <section class="research-section">
+        <div class="section-heading"><div><div class="eyebrow">TOOLS</div><h2>Research workflow</h2></div><span class="quiet">Choose where to begin</span></div>
+        <div class="research-tools">
+          <button class="research-tool" onclick="goCatalog()"><span class="tool-icon">M</span><span class="tool-copy"><strong>Model library</strong><span>Browse installed engines and checkpoints.</span></span><span class="tool-arrow">↗</span></button>
+          <button class="research-tool" onclick="openSetup('arena')"><span class="tool-icon">A</span><span class="tool-copy"><strong>Comparison arena</strong><span>Independent engine, checkpoint and strength choices.</span></span><span class="tool-arrow">↗</span></button>
+          <button class="research-tool" onclick="goHistory()"><span class="tool-icon">H</span><span class="tool-copy"><strong>Result history</strong><span>Review completed games and export PGN.</span></span><span class="tool-arrow">↗</span></button>
+        </div>
+      </section>
+      <section class="research-section secondary-tools">
+        <div class="section-heading"><div><div class="eyebrow">PLAY</div><h2>Chess tools</h2></div></div>
+        <div class="research-tools two">
+          <button class="research-tool" onclick="openSetup('vs_engine')"><span class="tool-icon">P</span><span class="tool-copy"><strong>Play vs computer</strong><span>Challenge an installed engine.</span></span><span class="tool-arrow">↗</span></button>
+          <button class="research-tool" onclick="openSetup('pass_and_play')"><span class="tool-icon">2</span><span class="tool-copy"><strong>Pass and play</strong><span>A local two-player board.</span></span><span class="tool-arrow">↗</span></button>
+        </div>
+      </section>
+    </main>`;
+}
+
+function goCatalog() {
+  if (state.ws) { state.ws.close(); state.ws = null; }
+  state.view = "catalog";
+  loadMeta().then(render).catch(e => {
+    app.innerHTML = nav() + `<main class="research-shell"><p class="err">${escapeHTML(e.message)}</p></main>`;
+  });
+}
+window.goCatalog = goCatalog;
+function renderCatalog() {
+  const items = [];
+  for (const e of state.engines) {
+    if (e.protocol === "alphazero" && e.models?.length) {
+      for (const model of e.models) items.push({engine:e, model});
+    } else items.push({engine:e, model:null});
+  }
+  app.innerHTML = nav() + `<main class="research-shell catalog">
+    <div class="catalog-heading"><div><div class="eyebrow">MODEL INVENTORY</div><h1>Model library</h1><p>Select an installed checkpoint or UCI engine to build a comparison.</p></div><button class="ghost" onclick="goCatalog()">Refresh inventory</button></div>
+    <div class="catalog-grid">${items.map(({engine:e,model},i) => `
+      <article class="model-card">
+        <div class="model-card-top"><span class="tool-icon">${e.protocol==="alphazero"?"NN":"UCI"}</span><span class="chip ${e.available?"":"warn"}">${e.available?"Available":"Unavailable"}</span></div>
+        <h2>${escapeHTML(model || e.name)}</h2>
+        <p>${escapeHTML(model ? e.name + " · Neural checkpoint" : e.protocol.toUpperCase() + " engine")}</p>
+        ${!e.available ? `<p class="model-reason">${escapeHTML(e.reason)}</p>` : `<p class="model-reason">${e.levels?.length || 0} strength presets · local runtime</p>`}
+        <button class="ghost" data-compare-index="${i}" ${e.available?"":"disabled"}>Compare this model <span aria-hidden="true">↗</span></button>
+      </article>`).join("") || '<p class="quiet">No engine registry entries found.</p>'}</div></main>`;
+  app.querySelectorAll("[data-compare-index]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const {engine, model} = items[Number(btn.dataset.compareIndex)];
+      state.form.engineA = engine.id;
+      state.form.modelA = model || "";
+      const alternate = items.find(x => x.engine.available && (x.engine.id !== engine.id || x.model !== model));
+      state.form.engineB = alternate?.engine.id || engine.id;
+      state.form.modelB = alternate?.model || "";
+      window.openSetup("arena");
+    });
+  });
 }
 
 window.openSetup = (mode) => {
+  if (state.ws) { state.ws.close(); state.ws = null; }
   state.setupMode = mode;
   state.view = "setup";
   render();
@@ -201,14 +266,31 @@ function levelsFor(engineId) {
   return (state.engines.find((e) => e.id === engineId) || {}).levels || [];
 }
 
+function escapeHTML(value) {
+  return String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+}
+function checkpointSelect(engineId, key, id, label) {
+  const eng = state.engines.find(e => e.id === engineId);
+  if (eng?.protocol !== "alphazero" || !eng.models?.length) {
+    state.form[key] = "";
+    return "";
+  }
+  if (!eng.models.includes(state.form[key])) state.form[key] = eng.models[0];
+  return `<div class="field"><label for="${id}">${label}</label><select id="${id}">${eng.models.map(m => `<option value="${escapeHTML(m)}" ${m===state.form[key]?"selected":""}>${escapeHTML(m)}</option>`).join("")}</select></div>`;
+}
+
 function renderSetup() {
   const f = state.form;
   const titles = {
     vs_engine: ["Play vs computer", "Pick an engine, a strength, and a colour."],
-    arena: ["Arena", "Two engines play. Choose strengths and colours."],
+    arena: ["Compare models", "Configure two independent competitors, then watch them play under the same time control."],
     pass_and_play: ["Pass and play", "Optional nicknames, or Player 1 / Player 2."],
   };
   const [title, sub] = titles[state.setupMode];
+  for (const [engineKey, levelKey] of [["engineId","level"],["engineA","levelA"],["engineB","levelB"]]) {
+    const choices = levelsFor(f[engineKey]);
+    if (choices.length && !choices.some(l => l.index === f[levelKey])) f[levelKey] = choices.find(l => l.index===2)?.index ?? choices[0].index;
+  }
   let body = "";
   const tc = `<div class="field"><label>Time control</label><div class="seg">
     ${(state.timeControls.length ? state.timeControls : [{label:"3 min",seconds:180}]).map((t) =>
@@ -219,9 +301,7 @@ function renderSetup() {
     const eng = state.engines.find((e) => e.id === f.engineId);
     const levels = levelsFor(f.engineId);
     body += `<div class="field"><label>Engine</label>${engineSelect("eng", f.engineId)}</div>`;
-    if (eng?.protocol === "alphazero" && eng.models?.length) {
-      body += `<div class="field"><label>Checkpoint</label><select id="model">${eng.models.map((m)=>`<option ${m===f.modelFile?"selected":""}>${m}</option>`).join("")}</select></div>`;
-    }
+    body += checkpointSelect(f.engineId, "modelFile", "model", "Checkpoint");
     body += `<div class="field"><label>Strength</label><div class="seg">${levels.map((lv)=>
       `<button class="${f.level===lv.index?"on":""}" onclick="setForm('level',${lv.index})">${lv.label}</button>`
     ).join("")}</div>
@@ -229,22 +309,30 @@ function renderSetup() {
     body += `<div class="field"><label>Play as</label><div class="seg">
       ${["white","black","random"].map((s)=>`<button class="${f.side===s?"on":""}" onclick="setForm('side','${s}')">${s}</button>`).join("")}
     </div></div>`;
-    if (eng && !eng.available) body += `<p class="err">${eng.reason}</p>`;
+    if (eng && !eng.available) body += `<p class="err">${escapeHTML(eng.reason)}</p>`;
   } else if (state.setupMode === "arena") {
-    body += `<div class="field"><label>Engine A (default White)</label>${engineSelect("engA", f.engineA)}</div>`;
+    body += '<div class="comparison-grid"><section class="competitor-card"><div class="competitor-heading"><span class="competitor-badge">A</span><div><h2>Competitor A</h2><p>First model</p></div></div>';
+    body += `<div class="field"><label for="engA">Engine A</label>${engineSelect("engA", f.engineA)}</div>`;
+    body += checkpointSelect(f.engineA, "modelA", "modelA", "A checkpoint");
     body += `<div class="field"><label>A strength</label><div class="seg">${levelsFor(f.engineA).map((lv)=>
       `<button class="${f.levelA===lv.index?"on":""}" onclick="setForm('levelA',${lv.index})">${lv.label}</button>`).join("")}</div></div>`;
-    body += `<div class="field"><label>Engine B (default Black)</label>${engineSelect("engB", f.engineB)}</div>`;
+    body += '</section><section class="competitor-card"><div class="competitor-heading"><span class="competitor-badge competitor-b">B</span><div><h2>Competitor B</h2><p>Second model</p></div></div>';
+    body += `<div class="field"><label for="engB">Engine B</label>${engineSelect("engB", f.engineB)}</div>`;
+    body += checkpointSelect(f.engineB, "modelB", "modelB", "B checkpoint");
     body += `<div class="field"><label>B strength</label><div class="seg">${levelsFor(f.engineB).map((lv)=>
       `<button class="${f.levelB===lv.index?"on":""}" onclick="setForm('levelB',${lv.index})">${lv.label}</button>`).join("")}</div></div>`;
+    body += '</section></div>';
+    if (f.engineA === f.engineB && f.modelA === f.modelB && f.levelA === f.levelB) {
+      body += '<p class="comparison-hint">Both competitors use the same model and strength. Change one configuration for a meaningful comparison.</p>';
+    }
     body += `<div class="field"><label>Colours</label><div class="seg">
       <button class="${f.colors==="a_white"?"on":""}" onclick="setForm('colors','a_white')">A white</button>
       <button class="${f.colors==="a_black"?"on":""}" onclick="setForm('colors','a_black')">A black</button>
       <button class="${f.colors==="random"?"on":""}" onclick="setForm('colors','random')">Random</button>
     </div></div>`;
   } else {
-    body += `<div class="field"><label>White nickname</label><input id="nw" type="text" placeholder="Player 1" maxlength="40" value="${esc(f.names.white)}"></div>`;
-    body += `<div class="field"><label>Black nickname</label><input id="nb" type="text" placeholder="Player 2" maxlength="40" value="${esc(f.names.black)}"></div>`;
+    body += `<div class="field"><label>White nickname</label><input id="nw" type="text" placeholder="Player 1" maxlength="40" value="${escapeHTML(f.names.white)}"></div>`;
+    body += `<div class="field"><label>Black nickname</label><input id="nb" type="text" placeholder="Player 2" maxlength="40" value="${escapeHTML(f.names.black)}"></div>`;
     body += `<div class="field"><label>Board</label><div class="seg">
       <button class="${f.autoRotate?"on":""}" onclick="setForm('autoRotate',true)">Auto-rotate</button>
       <button class="${!f.autoRotate?"on":""}" onclick="setForm('autoRotate',false)">Fixed</button>
@@ -256,12 +344,13 @@ function renderSetup() {
     <button class="${!f.eval?"on":""}" onclick="setForm('eval',false)">Off</button>
   </div></div>`;
 
-  app.innerHTML = nav() + `<div class="setup">
+  app.innerHTML = nav() + `<div class="setup ${state.setupMode === "arena" ? "comparison-setup" : ""}">
+    ${state.setupMode === "arena" ? '<div class="eyebrow">NEW COMPARISON</div>' : ''}
     <h1>${title}</h1><p class="sub">${sub}</p>
     ${body}
     <div class="row-btns">
       <button class="ghost" onclick="goHome()">Back</button>
-      <button class="primary" onclick="startGame()">Start game</button>
+      <button class="primary" onclick="startGame()">${state.setupMode==="arena"?"Start comparison":"Start game"}</button>
     </div>
   </div>`;
 
@@ -273,6 +362,8 @@ function renderSetup() {
   bind("engA", "engineA");
   bind("engB", "engineB");
   bind("model", "modelFile");
+  bind("modelA", "modelA");
+  bind("modelB", "modelB");
 }
 
 window.setForm = (k, v) => { state.form[k] = v; renderSetup(); };
@@ -288,8 +379,8 @@ async function startGame() {
     body.engine = { id: f.engineId, level: f.level, model_file: f.modelFile || undefined };
     body.side = f.side;
   } else if (state.setupMode === "arena") {
-    body.engine_a = { id: f.engineA, level: f.levelA };
-    body.engine_b = { id: f.engineB, level: f.levelB };
+    body.engine_a = { id: f.engineA, level: f.levelA, model_file: f.modelA || undefined };
+    body.engine_b = { id: f.engineB, level: f.levelB, model_file: f.modelB || undefined };
     body.colors = f.colors;
   } else {
     const nw = document.getElementById("nw")?.value;
@@ -410,8 +501,8 @@ function renderGame() {
     </div>`;
   }
   const overlay = g.status !== "playing" ? `<div class="overlay"><div class="box">
-    <h2>${esc(g.statusText || "Game over")}</h2>
-    <p>${esc(g.endReason)}</p>
+    <h2>${escapeHTML(g.statusText || "Game over")}</h2>
+    <p>${escapeHTML(g.endReason)}</p>
     <button class="primary" onclick="goHome()">Home</button>
   </div></div>` : "";
   const promo = state.promo ? `<div class="overlay"><div class="box"><h2>Promote</h2>
@@ -433,8 +524,8 @@ function renderGame() {
       <div class="side">
         <h3>Moves</h3>
         <div class="moves">${moveHtml || "<span class='note'>No moves yet</span>"}</div>
-        <div class="think">${esc(g.thinking)}</div>
-        <div class="err">${esc(g.error)}</div>
+        <div class="think">${escapeHTML(g.thinking || "")}</div>
+        <div class="err">${escapeHTML(g.error || "")}</div>
         <div class="row-btns">
           <button class="ghost" onclick="viewPly(${(g.viewPly||0)-1})">◀</button>
           <button class="ghost" onclick="viewPly(${(g.viewPly||0)+1})">▶</button>
@@ -452,7 +543,7 @@ function playerBar(g, color) {
   const name = g.players?.[color]?.name || (color === "white" ? "White" : "Black");
   const clock = g.clocks?.[color] || 0;
   return `<div class="playerbar">
-    <strong>${esc(name)}</strong>
+    <strong>${escapeHTML(name)}</strong>
     <span class="clock ${g.turn===color?"active":""} ${clock<30?"low":""}">${clockFmt(clock)}</span>
   </div>`;
 }
@@ -464,9 +555,9 @@ function renderHistory() {
   const rows = (state.history || []).map((g) => `
     <tr onclick="openReplay('${g.id}')">
       <td>${(g.created_at||"").slice(0,19).replace("T"," ")}</td>
-      <td>${esc(g.white_name)} vs ${esc(g.black_name)}</td>
-      <td>${esc(g.result)}</td>
-      <td>${esc(g.end_reason)}</td>
+      <td>${escapeHTML(g.white_name)} vs ${escapeHTML(g.black_name)}</td>
+      <td>${escapeHTML(g.result)}</td>
+      <td>${escapeHTML(g.end_reason)}</td>
     </tr>`).join("");
   app.innerHTML = nav() + `<div class="hist">
     <h1>History</h1>${state.health?.publicDemo ? "<p class=\"note\">Public, temporary demonstration history.</p>" : ""}
@@ -485,17 +576,17 @@ window.openReplay = async (id) => {
 function renderReplay() {
   const row = state.replay;
   app.innerHTML = nav() + `<div class="setup">
-    <h1>${esc(row.white_name)} vs ${esc(row.black_name)}</h1>
-    <p class="sub">${esc(row.result)} — ${esc(row.end_reason)}</p>
-    <pre style="white-space:pre-wrap;color:#ddd">${esc(row.pgn)}</pre>
+    <h1>${escapeHTML(row.white_name)} vs ${escapeHTML(row.black_name)}</h1>
+    <p class="sub">${escapeHTML(row.result)} — ${escapeHTML(row.end_reason)}</p>
+    <pre style="white-space:pre-wrap;color:#ddd">${escapeHTML(row.pgn || "")}</pre>
     <div class="row-btns">
       <button class="ghost" id="copy-pgn">Copy PGN</button>
       <button class="ghost" onclick="goHistory()">Back</button>
     </div>
-    </div>`;
-  document.getElementById("copy-pgn").onclick = () => navigator.clipboard.writeText(String(row.pgn || ""));
+  </div>`;
+  document.getElementById("copy-pgn").onclick = () => navigator.clipboard.writeText(row.pgn || "");
 }
 
 loadMeta().then(render).catch((e) => {
-  app.innerHTML = `<div class="setup"><h1>Cannot reach API</h1><p>${esc(e.message)}</p></div>`;
+  app.innerHTML = `<div class="setup"><h1>Cannot reach API</h1><p>${escapeHTML(e.message)}</p></div>`;
 });

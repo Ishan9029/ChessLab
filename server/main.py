@@ -21,6 +21,7 @@ if str(ROOT) not in sys.path:
 
 from core.config import TIME_CONTROLS, find_stockfish, list_models  # noqa: E402
 from core.engine.base import EngineUnavailable  # noqa: E402
+from core.engine.uci_player import SharedUciPlayer  # noqa: E402
 from server import db  # noqa: E402
 from server.registry import list_engines  # noqa: E402
 from server.sessions import (  # noqa: E402
@@ -53,9 +54,12 @@ async def lifespan(app: FastAPI):
     print("  ChessLab")
     print(f"  Local:  http://127.0.0.1:{port}")
     print(f"  LAN:    http://{ip}:{port}")
-    print(f"  Live games cap: {MAX_CONCURRENT_GAMES}")
+    print(f"  Live games cap: {MAX_CONCURRENT_GAMES or 'not configured'}")
     print()
-    yield
+    try:
+        yield
+    finally:
+        SharedUciPlayer.shutdown_all()
 
 
 app = FastAPI(title="ChessLab", lifespan=lifespan)
@@ -72,6 +76,7 @@ app.add_middleware(
 def health():
     return {
         "ok": True,
+        "version": "1.1",
         "lan": None if os.getenv("CHESSLAB_PUBLIC_DEMO") == "1" else lan_ipv4(),
         "publicDemo": os.getenv("CHESSLAB_PUBLIC_DEMO") == "1",
         "liveGames": manager.live_count(),
@@ -188,7 +193,7 @@ async def game_ws(websocket: WebSocket, game_id: str):
                 continue
             typ = msg.get("type")
             if typ == "move":
-                ok = apply_uci(session, str(msg.get("uci", "")))
+                ok = await asyncio.to_thread(apply_uci, session, str(msg.get("uci", "")))
                 if not ok:
                     payload = session.snapshot()
                     payload["type"] = "error"
@@ -207,7 +212,7 @@ async def game_ws(websocket: WebSocket, game_id: str):
             elif typ == "set_eval":
                 session.eval_on = bool(msg.get("on"))
                 if session.eval_on and session.eval_engine is None:
-                    manager._attach_eval(session)
+                    await asyncio.to_thread(manager._attach_eval, session)
                 await _broadcast(session)
             elif typ == "view_ply":
                 session.match.go_to_ply(int(msg.get("ply", 0)))
@@ -253,7 +258,7 @@ def index():
     return FileResponse(p)
 
 
-if DIST_DIR.is_dir():
+if (DIST_DIR / "assets").is_dir():
     app.mount("/assets", StaticFiles(directory=DIST_DIR / "assets"), name="assets")
 if STATIC_DIR.is_dir():
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
