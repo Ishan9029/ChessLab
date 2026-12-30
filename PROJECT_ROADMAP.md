@@ -123,3 +123,6 @@ Training new models, public arbitrary-binary execution, publishing private weigh
 
 ## Controlled opening plans - 25 December 2026
 - v3.6 exposes deterministic versioned opening plans with color-reversed identical prefixes, coverage, engine-only budgets and PGN evidence; further statistical design, richer curated suites and one-change run configuration reuse remain planned.
+
+## Reversible editing - 25 December 2026
+- v3.7 provides undo/redo for meaningful in-session graph edits, preserving immutable saved design lineage. Next: reusable experiment configuration and researcher-focused navigation/dataset tooling.

@@ -100,3 +100,6 @@ GET /api/diagnostics includes suite catalog; POST accepts a versioned suite ID w
 
 ### Opening-paired benchmark plans (v3.6)
 GET /api/benchmarks lists opening_suites; POST accepts opening_suite (initial-v1 default). Each immutable run embeds a deterministic ordered opening_plan, full legal prefix and exact start FEN per color-swapped pair. Engine search begins after the prefix, with max_plies applying only to generated engine moves; all moves remain in PGN and replay. New manifests include engine_plies, opening metadata and book_plies while preserving historical replay compatibility.
+
+### Reversible graph edits (v3.7)
+Model Studio keeps in-memory bounded past/future snapshots of the declarative graph, selected layer and template, excluding the revision parent. Undo/redo reconstructs a draft using the current saved parent, revalidates through the existing endpoint, and never changes persisted graph records. Template/revision replacement clears in-session edit history. Graph scale is independent of content.

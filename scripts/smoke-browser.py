@@ -408,6 +408,30 @@ def run():
                 wait_for(lambda:js("document.getElementById('graph-valid').textContent==='Valid graph'"))
                 assert js("document.querySelectorAll('#graph-edges path').length")>=7
 
+                # Reversible structural edits: deleting a shared layer must restore every edge on undo.
+                before_total=js("document.getElementById('graph-total').textContent")
+                select_node(merge)
+                js("document.querySelector('.graph-remove').click()")
+                wait_for(lambda:js("document.querySelectorAll('[data-graph-node]').length===6 && document.getElementById('graph-valid').textContent!=='Checking.'"))
+                js("document.getElementById('graph-undo').click()")
+                wait_for(lambda:js("document.querySelectorAll('[data-graph-node]').length===7 && document.getElementById('graph-valid').textContent==='Valid graph'"))
+                assert js("document.getElementById('graph-total').textContent")==before_total
+                assert js("document.getElementById('graph-history-message').textContent.includes('Undid Remove')")
+                js("document.getElementById('graph-redo').click()")
+                wait_for(lambda:js("document.querySelectorAll('[data-graph-node]').length===6"))
+                js("document.querySelector('.graph-viewport').focus()")
+                call("Input.dispatchKeyEvent",{"type":"keyDown","key":"z","code":"KeyZ","modifiers":2,"windowsVirtualKeyCode":90})
+                call("Input.dispatchKeyEvent",{"type":"keyUp","key":"z","code":"KeyZ","modifiers":2,"windowsVirtualKeyCode":90})
+                wait_for(lambda:js("document.querySelectorAll('[data-graph-node]').length===7 && document.getElementById('graph-valid').textContent==='Valid graph'"))
+                assert js("!document.getElementById('graph-redo').disabled")
+                # New edits after undo invalidate the abandoned redo branch.
+                select_node(conv)
+                js("document.getElementById("+json.dumps(select)+").value='48'; document.getElementById("+json.dumps(select)+").dispatchEvent(new Event('change'))")
+                wait_for(lambda:js("document.querySelector('.graph-selected code').textContent.replaceAll(String.fromCharCode(215),'x')==='48 x 8 x 8'"))
+                assert js("document.getElementById('graph-redo').disabled")
+                js("document.getElementById('graph-undo').click()")
+                wait_for(lambda:js("document.querySelector('.graph-selected code').textContent.replaceAll(String.fromCharCode(215),'x')==='32 x 8 x 8'"))
+                assert js("document.getElementById('graph-total').textContent")==before_total
                 # View navigation changes the screen only, not tensor calculations.
                 original_total=js("document.getElementById('graph-total').textContent")
                 js("document.querySelector('button[onclick=\"graphFit()\"]').click()")
@@ -444,6 +468,12 @@ def run():
                 call("Input.dispatchMouseEvent",{"type":"mouseReleased","button":"left","buttons":0,"x":point["x"]+46,"y":point["y"]})
                 scaled_x=js("parseInt(document.querySelector('[data-graph-node='+JSON.stringify("+json.dumps(conv)+")+']').style.left)")
                 assert abs(scaled_x-moved_x-40)<=2,(scaled_x,moved_x)
+                js("document.getElementById('graph-undo').click()")
+                wait_for(lambda:js("document.getElementById('graph-valid').textContent==='Valid graph'"))
+                assert js("parseInt(document.querySelector('[data-graph-node='+JSON.stringify("+json.dumps(conv)+")+']').style.left)")==moved_x
+                js("document.getElementById('graph-redo').click()")
+                wait_for(lambda:js("document.getElementById('graph-valid').textContent==='Valid graph'"))
+                assert js("parseInt(document.querySelector('[data-graph-node='+JSON.stringify("+json.dumps(conv)+")+']').style.left)")==scaled_x
                 moved_x=scaled_x
                 assert js("document.getElementById('graph-zoom-label').textContent")=="115%"
                 js("document.querySelector('button[onclick=\"graphZoomReset()\"]').click()")
@@ -461,18 +491,35 @@ def run():
                 assert graph_records[0]["analysis"]["nodes"][merge]["shape"]==[64]
                 assert graph_records[0]["graph"]["layout"][conv]["x"]==moved_x+20
                 assert graph_records[0]["analysis"]["total_parameters"]==32*19*9+256*(64+1)
+                saved=graph_records[0]
+                js("document.getElementById('graph-undo').click()")
+                wait_for(lambda:js("document.getElementById('graph-valid').textContent==='Valid graph'"))
+                assert js("document.getElementById('graph-name').value")!="Custom branched graph"
+                assert json.loads(get(url+"/api/graph/designs/"+saved["id"]))==saved
+                js("document.getElementById('graph-redo').click()")
+                wait_for(lambda:js("document.getElementById('graph-valid').textContent==='Valid graph'"))
+                assert js("document.getElementById('graph-name').value")=="Custom branched graph"
+                js("document.getElementById('graph-save-top').click()")
+                wait_for(lambda:js("document.querySelector('.graph-saved')?.textContent.includes('revision 2')"))
+                records=json.loads(get(url+"/api/graph/designs"))["designs"]
+                assert len(records)==2 and records[0]["graph"]["parent_id"]==saved["id"]
+                assert records[0]["analysis"]["sha256"]==saved["analysis"]["sha256"]
+                assert json.loads(get(url+"/api/graph/designs/"+saved["id"]))==saved
+                js("document.querySelector('.graph-edit-history').scrollIntoView({block:'center'})")
+                shot("preview-graph-undo.png")
                 js("window.scrollTo(0,0)");shot("preview-graph-custom.png")
                 js("document.querySelector('.graph-workspace').scrollIntoView({block:'start'})");shot("preview-graph-canvas.png")
                 # Template graph and source references: change the architecture, not execution.
                 js("document.getElementById('graph-template').value='transformer';document.getElementById('graph-template').dispatchEvent(new Event('change'))")
                 wait_for(lambda:js("document.getElementById('graph-valid').textContent==='Valid graph' && document.querySelector('.graph-templates strong').textContent.includes('Chessformer')"))
                 assert js("Array.from(document.querySelectorAll('.graph-card strong')).some(n=>n.textContent==='Transformer encoder')")
+                assert js("document.getElementById('graph-undo').disabled && document.getElementById('graph-redo').disabled")
                 js("document.getElementById('graph-save-top').click()")
-                wait_for(lambda:js("document.querySelector('.graph-saved')?.textContent.includes('revision 1') && document.querySelectorAll('.graph-versions .studio-saved-card').length===2"))
+                wait_for(lambda:js("document.querySelector('.graph-saved')?.textContent.includes('revision 1') && document.querySelectorAll('.graph-versions .studio-saved-card').length===3"))
                 js("document.getElementById('graph-template').value='nnue';document.getElementById('graph-template').dispatchEvent(new Event('change'))")
                 wait_for(lambda:js("document.getElementById('graph-valid').textContent==='Valid graph' && document.querySelector('.graph-templates strong').textContent.includes('NNUE')"))
                 js("document.getElementById('graph-save-top').click()")
-                wait_for(lambda:js("document.querySelectorAll('.graph-versions .studio-saved-card').length===3"))
+                wait_for(lambda:js("document.querySelectorAll('.graph-versions .studio-saved-card').length===4"))
                 for w,h,mobile in ((1366,768,False),(768,1024,True),(390,844,True),(320,640,True)):
                     call("Emulation.setDeviceMetricsOverride", {"width":w,"height":h,"deviceScaleFactor":1,"mobile":mobile})
                     assert js("document.documentElement.scrollWidth<=innerWidth"),f"Graph Studio overflow at {w}"
