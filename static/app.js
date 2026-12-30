@@ -145,7 +145,7 @@ function render() {
 
 function nav() {
   return `<header class="topbar research-nav">
-    <button class="brand research-brand" onclick="goHome()" aria-label="ChessLab home"><span class="brand-mark">CL</span> Chess<span>Lab</span> <small class="version-tag">v2.0</small></button>
+    <button class="brand research-brand" onclick="goHome()" aria-label="ChessLab home"><span class="brand-mark">CL</span> Chess<span>Lab</span> <small class="version-tag">v2.1</small></button>
     <nav aria-label="Main navigation">
       <button class="ghost" onclick="goHome()">Overview</button>
       <button class="ghost" onclick="goCatalog()">Models</button>
@@ -1160,7 +1160,7 @@ function renderStudio(){
   const details=studioDetails[state.studioStage];
   const adjust=(key,value,min,max,step,label)=>`<div class="studio-adjust"><div><strong>${label}</strong><small>${key==="channels"?"Feature maps per layer":"Repeated residual units"}</small></div><div class="stepper"><button onclick="studioAdjust('${key}',-${step})" aria-label="Decrease ${label}" ${value<=min?"disabled":""}>−</button><output id="studio-${key}">${value}</output><button onclick="studioAdjust('${key}',${step})" aria-label="Increase ${label}" ${value>=max?"disabled":""}>+</button></div></div>`;
   app.innerHTML=nav()+`<main class="research-shell studio-shell">
-    <div class="studio-heading"><div><div class="eyebrow">CHESSLAB / VERSION 2.0 · BUILD</div><h1>Model Studio<span>.</span></h1><p>Shape a chess neural network visually. See every tensor, understand its size, and save an immutable design to develop later.</p></div><div class="studio-badge"><span>●</span> DESIGN MODE <small>Training disabled</small></div></div>
+    <div class="studio-heading"><div><div class="eyebrow">CHESSLAB / BUILD STAGE</div><h1>Model Studio<span>.</span></h1><p>Shape a chess neural network visually. See every tensor, understand its size, and save an immutable design to develop later.</p></div><div class="studio-badge"><span>●</span> DESIGN MODE <small>Training disabled</small></div></div>
     <div class="studio-template-row">${state.studioTemplates.map((t,i)=>`<button class="studio-template ${t.channels===d.channels&&t.blocks===d.blocks?"picked":""}" onclick="studioTemplate(${i})"><small>TEMPLATE ${String(i+1).padStart(2,"0")}</small><strong>${escapeHTML(t.name)}</strong><span>${t.channels} channels · ${t.blocks} blocks</span></button>`).join("")}</div>
     <div class="studio-metrics"><article><small>TRAINABLE PARAMETERS</small><strong id="studio-total">${a?a.total_parameters.toLocaleString():"—"}</strong><span>${delta==null?"Architecture estimate":(delta>=0?"+":"")+delta.toLocaleString()+" vs saved parent"}</span></article><article><small>FP32 PARAMETER STORAGE</small><strong>${a?a.weights_fp32_mib.toFixed(1)+" MiB":"—"}</strong><span>Excludes runtime and training memory</span></article><article><small>VALIDATION</small><strong class="studio-valid">${state.studioBusy?"Checking…":a?.valid?"Compatible":"Not validated"}</strong><span>Fixed board + policy/value encoding</span></article></div>
     <div class="studio-workspace">

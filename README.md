@@ -2,15 +2,15 @@
 
 **Chess AI research and development platform**
 
-[![Version 2.0](https://img.shields.io/badge/release-v2.0-396e53)](https://github.com/Ishan9029/ChessLab/tree/v2.0)
+[![Version 2.1](https://img.shields.io/badge/release-v2.1-396e53)](https://github.com/Ishan9029/ChessLab/tree/v2.1)
 
 ChessLab brings chess play, engine comparison and research tools into one browser-based workspace. Its architecture evolved from an engine arena into a model-design and evaluation platform.
 
-## Version 2.0
+## Version 2.1
 
-Model-building stage: visually design, validate and version supported SONOX architectures; training deferred.
+Version Lab: automatically launch and switch pinned local releases with independent test data.
 
-The original release is preserved in the immutable [v2.0 tag](https://github.com/Ishan9029/ChessLab/tree/v2.0). This publication commit carries that local application source with improved setup documentation and source-control exclusions. These historical releases were tested locally when developed; the free hosted service intentionally remains on the previously verified release until 5.0 is ready.
+The original release is preserved in the immutable [v2.1 tag](https://github.com/Ishan9029/ChessLab/tree/v2.1). This publication commit carries that local application source with improved setup documentation and source-control exclusions. These historical releases were tested locally when developed; the free hosted service intentionally remains on the previously verified release until 5.0 is ready.
 
 ## Run locally
 
@@ -54,5 +54,6 @@ node --test tests/test_frontend.cjs
 | [1.4](https://github.com/Ishan9029/ChessLab/tree/v1.4) | Board performance, confirmed-move animation, live benchmark spectator |
 | [1.5](https://github.com/Ishan9029/ChessLab/tree/v1.5) | Stable clickable squares, mouse/touch drag, responsive viewport testing |
 | [2.0](https://github.com/Ishan9029/ChessLab/tree/v2.0) | Model-building stage: visually design, validate and version supported SONOX architectures; training deferred |
+| [2.1](https://github.com/Ishan9029/ChessLab/tree/v2.1) | Version Lab: automatically launch and switch pinned local releases with independent test data |
 
 **Project: Ishan Ahmad.** Third-party assets and engines retain their respective licenses. No additional license is granted by this README.

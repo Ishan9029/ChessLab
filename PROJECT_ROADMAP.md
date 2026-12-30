@@ -95,3 +95,6 @@ Training new models, public arbitrary-binary execution, publishing private weigh
 ## Model Studio and version control - 25 December 2026
 - Version 2.0 starts the model-building product stage: templates, visual topology/inspector, exact supported architecture counts and outputs, design validation, immutable saved revision records (parent linkage and SHA-256), JSON export. No training, playable weights or arbitrary upload execution. Visual design direction is open; the new Studio experiments with a navy/violet workspace.
 - Historical annotated release tags v1.0–v1.5 map to verified milestones. Subsequent releases will be minor within a stage and major for new product stages. See CHANGELOG.md and docs/DEVELOPMENT_JOURNAL.md for origin, rationale, implementation, evidence and limits; docs/ARCHITECTURE.md for system and workflow.
+
+## Version Lab - 25 December 2026
+- Independent release-switching sandbox with annotated version tags, CPU-only loopback process, test-only data by tag and safety checks. Version 2.1 improves the development and QA workflow without altering original main.

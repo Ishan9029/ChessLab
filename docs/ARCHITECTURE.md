@@ -65,3 +65,14 @@ The headless browser smoke requires installed Chrome and the existing local engi
 
 ### Version control and change control
 `git tag -n` lists local released versions; `git log --oneline --decorate` shows the complete history; `git diff v1.4..v1.5` reviews a specific release delta. To run an earlier release without modifying current development, create a new worktree from the desired tag and launch its supported entry point with isolated history. The initial v1.0 is the original baseline and predates the dev launcher. Do not reset or force-push branches, move tags, or delete local changes. Revert a faulty commit in a new feature branch, run tests and assign a fresh release. Public deployment, authentication, quotas, secure artifact execution, licensing and hosted-versus-local compute are explicit future decisions.
+
+## Compare released versions: Version Lab (v2.1)
+From chesslab-dev, run:
+```powershell
+.\scripts\run-version-lab.ps1
+```
+Open **http://127.0.0.1:8002**. Version Lab shows each annotated local Git version in a sidebar, starts the selected release automatically, and displays its actual browser app. Use “Open full screen” to view the release without the sidebar. On mobile the versions become horizontally scrollable tabs. Complete or cancel any active game/experiment before choosing another version. The lab starts only one tagged release at once, automatically stops the idle previous lab-owned server, and does not stop the separately running dev preview on port 8001.
+
+Version worktrees and per-release test records are maintained in the sibling chesslab-version-tests folder. A later version appears after its tag is created (refresh the lab page or return focus). Test data is preserved on switching. Every version keeps its own local game history, benchmark runs, diagnostic runs and designs. The original model files/engine binaries and installed venv are reused read-only. The lab uses CPU for evaluation and local loopback only; the direct dev launcher is separate. Press Ctrl+C in the lab launcher to stop it; its currently running test instance is closed too. No public exposure.
+
+`scripts/version_lab.py` verifies tag names and resolved pinned worktrees, launches existing releases through `scripts/release_bootstrap.py`, and refuses to overwrite a changed checkout. `scripts/version_lab.html` is the independent version-selection shell. `scripts/smoke-version-lab.py` tests the running local lab; run only when no test game or experiment is underway. `tests/test_version_lab.py` checks switch safety.

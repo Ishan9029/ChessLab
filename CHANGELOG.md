@@ -10,7 +10,8 @@ Versions identify **usable, locally verified milestones**. Minor releases (1.1 â
 | 1.3 | v1.3 (8438d29) | Eight exact mate-in-one diagnostic cases and replayable evidence |
 | 1.4 | v1.4 (f0d5330) | Board performance, confirmed-move animation, live benchmark spectator |
 | 1.5 | v1.5 (bf49a9f) | Stable clickable squares, mouse/touch drag, responsive viewport testing |
-| 2.0 | v2.0 | Model-building stage: visually design, validate and version supported SONOX architectures; training deferred |
+| 2.0 | v2.0 (7791f98) | Model-building stage: visually design, validate and version supported SONOX architectures; training deferred |
+| 2.1 | v2.1 | Version Lab: automatically launch and switch pinned local releases with independent test data |
 
 For implementation rationale, test evidence and limitations see [Development journal](docs/DEVELOPMENT_JOURNAL.md). For components, data flow and how to contribute safely see [Architecture and contributor guide](docs/ARCHITECTURE.md).
 
@@ -18,3 +19,6 @@ For implementation rationale, test evidence and limitations see [Development jou
 - Model Studio introduces a visual editable topology, supported templates, exact tensor shapes and trainable parameter counts, estimated FP32 parameter storage, and immutable versioned design records with fingerprints and JSON export.
 - The design is a declarative blueprint, **not a trained or playable checkpoint**. No model training was run, and the original training project is preserved.
 - Version labels and local tags make it easy to compare and recover releases.
+
+## Version 2.1
+- Separate Version Lab on port 8002 with responsive version sidebar, isolated release data, immutable tags and automatic safe switching.
