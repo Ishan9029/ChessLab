@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from datetime import datetime, timezone
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -31,11 +32,54 @@ class Competitor(BaseModel):
     model_file: str | None = Field(default=None, max_length=240)
 
 
+OPENING_SUITES = {
+    "initial-v1": {"title":"Starting position", "description":"No prescribed opening moves.", "openings":(("initial","Starting position",()),)},
+    "mixed-openings-v1": {"title":"Mixed openings", "description":"Six compact, distinct opening prefixes in fixed order, repeated as needed.", "openings":(
+        ("italian","Italian Game",("e2e4","e7e5","g1f3","b8c6","f1c4","f8c5")),
+        ("sicilian","Sicilian Defense",("e2e4","c7c5","g1f3","d7d6")),
+        ("french","French Defense",("e2e4","e7e6","d2d4","d7d5")),
+        ("qgd","Queen's Gambit Declined",("d2d4","d7d5","c2c4","e7e6")),
+        ("english","English Opening",("c2c4","e7e5","b1c3","g8f6")),
+        ("kings-indian","King's Indian setup",("d2d4","g8f6","c2c4","g7g6")),
+    )},
+}
+
+
+def opening_record(entry):
+    key,label,moves=entry
+    board=chess.Board()
+    san=[]
+    for uci in moves:
+        move=chess.Move.from_uci(uci)
+        if move not in board.legal_moves:
+            raise RuntimeError(f"Invalid opening prefix: {key}")
+        san.append(board.san(move))
+        board.push(move)
+    if board.is_game_over() or not board.turn:
+        raise RuntimeError(f"Opening prefix must be nonterminal with White to move: {key}")
+    return {"id":key,"title":label,"moves":list(moves),"san":san,
+            "start_fen":board.fen(),"book_plies":len(moves)}
+
+
+def opening_catalog():
+    return [{"id":key,"title":suite["title"],"description":suite["description"],
+             "openings":[opening_record(x) for x in suite["openings"]]}
+            for key,suite in OPENING_SUITES.items()]
+
+
+def opening_plan(suite, games):
+    openings=OPENING_SUITES[suite]["openings"]
+    return [{"pair":i+1,"games":[2*i+1,2*i+2],
+             **opening_record(openings[i%len(openings)])} for i in range(games//2)]
+
+
 class BenchmarkRequest(BaseModel):
     engine_a: Competitor
     engine_b: Competitor
     games: Literal[2, 4, 6, 8, 10, 12, 20] = 2
     max_plies: int = Field(default=160, ge=20, le=300)
+    opening_suite: Literal["initial-v1","mixed-openings-v1"] = "initial-v1"
+    source_run_id: str | None = Field(default=None,max_length=36)
 
 
 class BenchmarkBusy(Exception):
@@ -108,12 +152,21 @@ def summarize(games):
             "average_move_ms": {s: 1000 * elapsed[s] / moves[s] if moves[s] else None for s in moves}}
 
 
-def play_one(a, b, a_white, index, max_plies, cancel, seat_factory, progress=lambda ply: None, observe=lambda position: None):
+def play_one(a, b, a_white, index, max_plies, cancel, seat_factory, progress=lambda ply: None, observe=lambda position: None, opening=None):
     board = chess.Board()
+    opening=opening or opening_record(OPENING_SUITES["initial-v1"]["openings"][0])
     last_san = None
+    for uci in opening["moves"]:
+        move=chess.Move.from_uci(uci)
+        last_san=board.san(move)
+        board.push(move)
+    book_plies=len(board.move_stack)
+    if board.fen()!=opening["start_fen"]:
+        raise ValueError("Opening start FEN does not match the prescribed moves")
     def position():
         return {"game": index, "a_color": "white" if a_white else "black",
-                "fen": board.fen(), "ply": board.ply(),
+                "fen": board.fen(), "ply": board.ply(), "engine_ply":board.ply()-book_plies,
+                "opening":opening["title"], "book_plies":book_plies,
                 "last_move": board.peek().uci() if board.move_stack else None,
                 "last_san": last_san, "turn": "white" if board.turn else "black",
                 "check": board.is_check()}
@@ -129,7 +182,7 @@ def play_one(a, b, a_white, index, max_plies, cancel, seat_factory, progress=lam
             if cancel.is_set():
                 raise Cancelled()
             seats[side] = seat_factory(spec)
-        while len(board.move_stack) < max_plies:
+        while len(board.move_stack)-book_plies < max_plies:
             if cancel.is_set():
                 raise Cancelled()
             final = board.outcome(claim_draw=True)
@@ -150,11 +203,11 @@ def play_one(a, b, a_white, index, max_plies, cancel, seat_factory, progress=lam
             board.push(chosen.move)
             moves[side] += 1
             observe(position())
-            if len(board.move_stack) % 10 == 0:
+            if (len(board.move_stack)-book_plies) % 10 == 0:
                 progress(len(board.move_stack))
         final = board.outcome(claim_draw=True)
         if final is None:
-            outcome, reason = "truncated", f"Reached {max_plies}-ply research limit"
+            outcome, reason = "truncated", f"Reached {max_plies}-ply research limit (engine moves)"
         elif final.winner is None:
             outcome, reason, result = "draw", final.termination.name.replace("_", " ").title(), final.result()
         else:
@@ -173,10 +226,89 @@ def play_one(a, b, a_white, index, max_plies, cancel, seat_factory, progress=lam
                 seat.player.close()
     pgn = chess.pgn.Game.from_board(board)
     pgn.headers.update(Event="ChessLab benchmark", Round=str(index), White=a["name"] if a_white else b["name"],
-                       Black=b["name"] if a_white else a["name"], Result=result)
+                       Black=b["name"] if a_white else a["name"], Result=result,
+                       Opening=opening["title"], ChessLabBookPlies=str(book_plies))
     return {"game": index, "a_color": "white" if a_white else "black", "outcome": outcome,
-            "reason": reason, "result": result, "plies": len(board.move_stack), "moves": moves,
+            "reason": reason, "result": result, "plies": len(board.move_stack), "engine_plies":len(board.move_stack)-book_plies,
+            "opening":opening,"moves": moves,
             "elapsed_seconds": duration, "position": position(), "pgn": pgn.accept(chess.pgn.StringExporter(headers=True, variations=False, comments=False))}
+def paired_evidence(games):
+    """Descriptive paired and color-stratified results, not inference."""
+    scores = {"a_win": 1.0, "draw": 0.5, "b_win": 0.0}
+    by_color = {c: {"recorded": 0, "scored": 0, "points": 0.0} for c in ("white", "black")}
+    groups = {}
+    for g in games:
+        color = by_color[g["a_color"]]
+        color["recorded"] += 1
+        if g["outcome"] in scores:
+            color["scored"] += 1
+            color["points"] += scores[g["outcome"]]
+        groups.setdefault((g["game"]-1)//2, []).append(g)
+    for c in by_color.values():
+        c["score"] = c["points"]/c["scored"] if c["scored"] else None
+    complete = []
+    for pair in groups.values():
+        if len(pair) == 2 and {g["a_color"] for g in pair} == {"white", "black"} and all(g["outcome"] in scores for g in pair) and pair[0].get("opening")==pair[1].get("opening"):
+            complete.append(sum(scores[g["outcome"]] for g in pair))
+    return {"by_color": by_color, "complete_pairs": len(complete),
+            "incomplete_pairs": len(groups)-len(complete),
+            "pair_score_a": sum(complete)/(2*len(complete)) if complete else None}
+
+
+def replay_frames(game):
+    """Replay the stored PGN rather than guessing from a final FEN."""
+    pgn = chess.pgn.read_game(io.StringIO(game["pgn"]))
+    if pgn is None or pgn.errors:
+        raise ValueError("Recorded PGN is invalid")
+    board = pgn.board()
+    def frame(move=None, san=None):
+        return {"fen": board.fen(), "ply": len(board.move_stack),
+                "last_move": move.uci() if move else None, "last_san": san,
+                "turn": "white" if board.turn else "black", "check": board.is_check()}
+    frames = [frame()]
+    for move in pgn.mainline_moves():
+        san = board.san(move)
+        board.push(move)
+        frames.append(frame(move, san))
+    if len(frames) != game["plies"] + 1:
+        raise ValueError("Recorded PGN move count does not match manifest")
+    if game.get("position") and frames[-1]["fen"] != game["position"]["fen"]:
+        raise ValueError("Recorded PGN final position does not match manifest")
+    return frames
+
+
+def configuration(record):
+    result={"games":record["requested_games"],"max_plies":record["max_plies"],"opening_suite":record.get("opening_suite","initial-v1")}
+    for side in ("a","b"):
+        for key in ("id","model_file","level"):
+            result[f"{side}.{key}"]=record["engine_"+side].get(key)
+    return result
+
+
+def run_lineage(source, record):
+    old,new=configuration(source),configuration(record)
+    return {"source_id":source["id"],"source_created_at":source["created_at"],
+            "source_configuration":old,
+            "source_presets":{s:source["engine_"+s].get("preset",{}) for s in ("a","b")},
+            "changes":[{"field":key,"before":old[key],"after":new[key]} for key in old if old[key]!=new[key]],
+            "source_artifacts":{s:source["engine_"+s].get("artifact",{}) for s in ("a","b")},
+            "artifact_comparison":{"a":"pending","b":"pending"}}
+
+
+def compare_source_artifacts(record):
+    lineage=record.get("lineage")
+    if not lineage:
+        return
+    old=lineage["source_configuration"]
+    for side in ("a","b"):
+        current=record["engine_"+side]
+        if any(old[f"{side}.{k}"]!=current.get(k) for k in ("id","model_file")):
+            status="different_selection"
+        else:
+            previous_hash=lineage["source_artifacts"][side].get("sha256")
+            current_hash=current.get("artifact",{}).get("sha256")
+            status="not_recorded" if not previous_hash or not current_hash else ("unchanged" if previous_hash==current_hash else "changed")
+        lineage["artifact_comparison"][side]=status
 
 
 class BenchmarkManager:
@@ -234,10 +366,18 @@ class BenchmarkManager:
                 run = self.get(file.stem)
             except (KeyError, ValueError, OSError):
                 continue
-            entries.append({k: run[k] for k in ("id", "created_at", "status", "engine_a", "engine_b", "requested_games", "summary")})
+            entries.append({**{k: run[k] for k in ("id", "created_at", "status", "engine_a", "engine_b", "requested_games", "summary")}, "opening_suite":run.get("opening_suite","initial-v1"),"source_run_id":run.get("lineage",{}).get("source_id")})
         return sorted(entries, key=lambda r: r["created_at"], reverse=True)
 
     def start(self, req: BenchmarkRequest):
+        source=None
+        if req.source_run_id:
+            try:
+                source=self.get(req.source_run_id)
+            except KeyError:
+                raise EngineUnavailable("Source benchmark was not found") from None
+            if source["status"] in ("queued","running"):
+                raise BenchmarkBusy("Wait for the source benchmark to finish")
         a, a_path = resolve(req.engine_a)
         b, b_path = resolve(req.engine_b)
         with self.lock:
@@ -249,10 +389,13 @@ class BenchmarkManager:
             self._live_position = None
         record = {"id": run_id, "created_at": now(), "finished_at": None, "status": "queued",
                   "engine_a": a, "engine_b": b, "requested_games": req.games, "max_plies": req.max_plies,
-                  "protocol": "Starting position, alternate colors, independent chosen strength preset; not a fixed-compute Elo test",
+                  "opening_suite":req.opening_suite,"opening_plan":opening_plan(req.opening_suite,req.games),
+                  "protocol": "Fixed ordered opening plan; each pair starts from identical moves with colors reversed. Independent chosen strength preset; not a fixed-compute Elo test.",
                   "platform": platform.platform(), "python": platform.python_version(), "games": [],
                   "summary": summarize([]), "current_game": 0, "current_ply": 0, "error": None}
         try:
+            if source:
+                record["lineage"]=run_lineage(source,record)
             self._write(record)
             threading.Thread(target=self._run,args=(record,a_path,b_path,cancel),daemon=True,
                              name=f"benchmark-{run_id[:8]}").start()
@@ -314,6 +457,7 @@ class BenchmarkManager:
                 check_artifact(path)
             record["engine_a"]["artifact"]["sha256"] = fingerprint(a_path,cancel)
             record["engine_b"]["artifact"]["sha256"] = fingerprint(b_path,cancel)
+            compare_source_artifacts(record)
             for path in paths.values():
                 check_artifact(path)
             self._write(record)
@@ -329,8 +473,9 @@ class BenchmarkManager:
                 def progress(ply):
                     record["current_ply"] = ply
                     self._write(record)
+                opening = record["opening_plan"][(i-1)//2]
                 game = play_one(record["engine_a"], record["engine_b"], i % 2 == 1, i, record["max_plies"],
-                                cancel, factory, progress, observe)
+                                cancel, factory, progress, observe, opening)
                 for path in paths.values():
                     check_artifact(path)
                 record["games"].append(game)

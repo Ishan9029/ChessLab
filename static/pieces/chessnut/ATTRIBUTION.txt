@@ -1,0 +1,3 @@
+Chessnut chess pieces by Alexis Luengas. Unmodified SVG assets from Lichess upstream, revision 5b44d719ec5913dd62aa965f4b8d21e60a00c2c1, public/piece/chessnut. Apache License 2.0 (see LICENSE.txt). Source and credit: https://github.com/lichess-org/lila/tree/5b44d719ec5913dd62aa965f4b8d21e60a00c2c1/public/piece/chessnut
+License listing: https://github.com/lichess-org/lila/blob/master/COPYING.md
+No Lichess affiliation implied.

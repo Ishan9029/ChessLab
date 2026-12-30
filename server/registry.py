@@ -45,7 +45,7 @@ class EngineInfo:
                 {
                     "index": i,
                     "label": lv.label,
-                    "blurb": f"about {lv.approx_elo} Elo",
+                    "blurb": f"Search budget: {round(lv.movetime*1000)} ms per move; strength depends on the engine and settings.",
                     "approx_elo": lv.approx_elo,
                     "movetime_seconds": lv.movetime,
                     "depth": lv.depth,

@@ -112,15 +112,15 @@ def list_games(limit: int = 80) -> list[dict[str, Any]]:
 
         with psycopg.connect(url) as conn:
             rows = conn.execute(
-                "SELECT id, created_at, mode, white_name, black_name, result, end_reason "
+                "SELECT id, created_at, mode, white_name, black_name, white_engine, black_engine, result, end_reason "
                 "FROM games ORDER BY created_at DESC LIMIT %s",
                 (limit,),
             ).fetchall()
-            names = ["id", "created_at", "mode", "white_name", "black_name", "result", "end_reason"]
+            names = ["id", "created_at", "mode", "white_name", "black_name", "white_engine", "black_engine", "result", "end_reason"]
             return [dict(zip(names, r)) for r in rows]
     with _connect() as conn:
         cur = conn.execute(
-            "SELECT id, created_at, mode, white_name, black_name, result, end_reason "
+            "SELECT id, created_at, mode, white_name, black_name, white_engine, black_engine, result, end_reason "
             "FROM games ORDER BY created_at DESC LIMIT ?",
             (limit,),
         )

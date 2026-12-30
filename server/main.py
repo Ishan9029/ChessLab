@@ -24,8 +24,15 @@ from core.config import TIME_CONTROLS, find_stockfish, list_models  # noqa: E402
 from core.engine.base import EngineUnavailable  # noqa: E402
 from core.engine.uci_player import SharedUciPlayer  # noqa: E402
 from server import db  # noqa: E402
-from server.benchmarks import BenchmarkBusy, BenchmarkManager, BenchmarkRequest  # noqa: E402
-from server.diagnostics import DiagnosticManager, DiagnosticRequest, positions, SUITE_ID  # noqa: E402
+from server.datasets import DatasetRequest, inspect_dataset  # noqa: E402
+from server.hub_source import HubSource, inspect_hub  # noqa: E402
+from server.archive_source import ArchiveSource  # noqa: E402
+from server.archive_preview import inspect_archive_preview  # noqa: E402
+from server.benchmarks import BenchmarkBusy, BenchmarkManager, BenchmarkRequest, replay_frames, paired_evidence, opening_catalog  # noqa: E402
+from server.diagnostics import DiagnosticManager, DiagnosticRequest, positions, SUITE_ID, suite_catalog  # noqa: E402
+from server.training_studio import Workflow, STAGES as TRAINING_STAGES, PRESETS as TRAINING_PRESETS, validate_workflow, export_notebook  # noqa: E402
+from server.graph_studio import Graph, GraphStore, analyze as analyze_graph, templates as graph_templates, OPERATORS  # noqa: E402
+from server.studio import Design, DesignStore, inspect_design, TEMPLATES  # noqa: E402
 from server.registry import list_engines  # noqa: E402
 from server.sessions import (  # noqa: E402
     BusyError,
@@ -68,7 +75,31 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="ChessLab", lifespan=lifespan)
 benchmarks = BenchmarkManager(db.DB_PATH.parent / "benchmarks")
 diagnostics = DiagnosticManager(db.DB_PATH.parent / "diagnostics")
+studio = DesignStore(db.DB_PATH.parent / "designs")
+graphs = GraphStore(db.DB_PATH.parent / "graphs")
 _resource_lock = threading.Lock()
+_preview_lock = threading.Lock()
+_design_lock = threading.Lock()
+
+
+def bounded_preview(fn, source):
+    if os.getenv("CHESSLAB_PUBLIC_DEMO") != "1":
+        return fn(source)
+    if not _preview_lock.acquire(blocking=False):
+        raise HTTPException(429, "Another sample preview is running. Try again shortly.")
+    try:
+        return fn(source)
+    finally:
+        _preview_lock.release()
+
+
+def bounded_save(store, design):
+    if os.getenv("CHESSLAB_PUBLIC_DEMO") != "1":
+        return store.save(design)
+    with _design_lock:
+        if sum(1 for _ in store.folder.glob("*.json")) >= 120:
+            raise HTTPException(429, "Shared demonstration design storage is full. Export your design and use the local application.")
+        return store.save(design)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[] if os.getenv("CHESSLAB_PUBLIC_DEMO") == "1" else ["*"],
@@ -78,11 +109,149 @@ app.add_middleware(
 )
 
 
+
+
+
+
+class PublicRequestLimit:
+    def __init__(self, app):
+        self.app = app
+    async def __call__(self, scope, receive, send):
+        if os.getenv("CHESSLAB_PUBLIC_DEMO") != "1" or scope["type"] != "http" or scope.get("method") not in ("POST", "PUT", "PATCH"):
+            return await self.app(scope, receive, send)
+        chunks = bytearray()
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            body = message.get("body", b"")
+            if len(chunks) + len(body) > 1024 * 1024:
+                return await JSONResponse({"detail": "This demo accepts at most 1 MiB per request."}, status_code=413)(scope, receive, send)
+            chunks.extend(body)
+            if not message.get("more_body", False):
+                break
+        delivered = False
+        async def replay():
+            nonlocal delivered
+            if not delivered:
+                delivered = True
+                return {"type": "http.request", "body": bytes(chunks), "more_body": False}
+            return await receive()
+        return await self.app(scope, replay, send)
+
+app.add_middleware(PublicRequestLimit)
+
+
+@app.post("/api/datasets/archive-preview")
+def archive_preview(source: ArchiveSource):
+    try:
+        return bounded_preview(inspect_archive_preview, source)
+    except ValueError as exc:
+        raise HTTPException(422,str(exc)) from exc
+
+@app.post("/api/datasets/archive-validate")
+def archive_validate(source: ArchiveSource):
+    # Deliberately metadata-only: arbitrary links are never fetched by the web backend.
+    return source.model_dump(mode="json")
+
+@app.post("/api/datasets/hub-validate")
+def hub_validate(source: HubSource):
+    return source.model_dump(mode="json")
+
+@app.post("/api/datasets/hub-preview")
+def hub_preview(source: HubSource):
+    try:
+        return bounded_preview(inspect_hub, source)
+    except ValueError as exc:
+        raise HTTPException(422,str(exc)) from exc
+
+@app.post("/api/datasets/inspect")
+def dataset_inspect(request: DatasetRequest):
+    try:
+        return bounded_preview(inspect_dataset, request)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+@app.get("/api/training/catalog")
+def training_catalog():
+    return {"stages":TRAINING_STAGES,"presets":TRAINING_PRESETS,"graph_designs":graphs.list()}
+
+
+@app.post("/api/training/validate")
+def training_validate(workflow: Workflow):
+    result=validate_workflow(workflow)
+    return {k:v for k,v in result.items() if k!="compiled"}
+
+
+@app.post("/api/training/notebook")
+def training_notebook(workflow: Workflow):
+    try:return export_notebook(workflow)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+
+@app.get("/api/graph/catalog")
+def graph_catalog():
+    return {"operators":OPERATORS,"templates":graph_templates()}
+
+
+@app.post("/api/graph/validate")
+def graph_validate(graph: Graph):
+    return analyze_graph(graph)
+
+
+@app.get("/api/graph/designs")
+def graph_list():
+    return {"designs":graphs.list()}
+
+
+@app.post("/api/graph/designs", status_code=201)
+def graph_save(graph: Graph):
+    try:return bounded_save(graphs, graph)
+    except KeyError:raise HTTPException(404,"Parent graph not found") from None
+
+
+@app.get("/api/graph/designs/{identifier}")
+def graph_get(identifier: str):
+    try:return graphs.get(identifier)
+    except KeyError:raise HTTPException(404,"Graph not found") from None
+
+
+@app.get("/api/studio/templates")
+def studio_templates():
+    return {"templates":TEMPLATES}
+
+
+@app.post("/api/studio/validate")
+def studio_validate(design: Design):
+    return inspect_design(design)
+
+
+@app.get("/api/studio/designs")
+def studio_list():
+    return {"designs":studio.list()}
+
+
+@app.post("/api/studio/designs", status_code=201)
+def studio_save(design: Design):
+    try:
+        return bounded_save(studio, design)
+    except KeyError:
+        raise HTTPException(404,"Parent design not found") from None
+
+
+@app.get("/api/studio/designs/{identifier}")
+def studio_get(identifier: str):
+    try:
+        return studio.get(identifier)
+    except KeyError:
+        raise HTTPException(404,"Design not found") from None
+
+
 @app.get("/api/health")
 def health():
     return {
         "ok": True,
-        "version": "1.4",
+        "version": "5.0",
         "lan": None if os.getenv("CHESSLAB_PUBLIC_DEMO") == "1" else lan_ipv4(),
         "publicDemo": os.getenv("CHESSLAB_PUBLIC_DEMO") == "1",
         "liveGames": manager.live_count(),
@@ -95,8 +264,8 @@ def health():
 @app.get("/api/engines")
 def engines():
     return {
-        "engines": [e.public() for e in list_engines()],
-        "timeControls": [{"label": l, "seconds": s} for l, s in TIME_CONTROLS],
+        "engines": [e.public() for e in list_engines() if os.getenv("CHESSLAB_PUBLIC_DEMO") != "1" or e.public().get("available")],
+        "timeControls": [{"label": l, "seconds": s} for l, s in TIME_CONTROLS if os.getenv("CHESSLAB_PUBLIC_DEMO") != "1" or s in (60,180,600)],
     }
 
 
@@ -118,7 +287,7 @@ def create_game(body: dict = Body(...)):
 
 @app.get("/api/benchmarks")
 def benchmark_list():
-    return {"runs": benchmarks.list(), "active": benchmarks.active}
+    return {"runs": benchmarks.list(), "active": benchmarks.active,"opening_suites":opening_catalog()}
 
 
 @app.post("/api/benchmarks", status_code=202)
@@ -139,7 +308,8 @@ def benchmark_start(request: BenchmarkRequest):
 @app.get("/api/benchmarks/{run_id}")
 def benchmark_details(run_id: str):
     try:
-        return benchmarks.get(run_id)
+        run = benchmarks.get(run_id)
+        return {**run, "paired_evidence": paired_evidence(run["games"])}
     except KeyError:
         raise HTTPException(404, "Benchmark not found") from None
 
@@ -162,9 +332,23 @@ def benchmark_pgn(run_id: str):
                              headers={"Content-Disposition": f'attachment; filename="chesslab-{run["id"]}.pgn"'})
 
 
+@app.get("/api/benchmarks/{run_id}/games/{game_number}/replay")
+def benchmark_game_replay(run_id: str, game_number: int):
+    run = benchmark_details(run_id)
+    game = next((g for g in run["games"] if g["game"] == game_number), None)
+    if game is None:
+        raise HTTPException(404, "Recorded benchmark game not found")
+    try:
+        return {"game": game_number, "a_color": game["a_color"],
+                "outcome": game["outcome"], "reason": game["reason"], "opening":game.get("opening"),
+                "frames": replay_frames(game)}
+    except (KeyError, ValueError):
+        raise HTTPException(422, "This recorded game has no valid replay") from None
+
+
 @app.get("/api/diagnostics")
 def diagnostic_list():
-    return {"runs":diagnostics.list(),"active":diagnostics.active,"suite":SUITE_ID,"positions":len(positions())}
+    return {"runs":diagnostics.list(),"active":diagnostics.active,"suite":SUITE_ID,"positions":len(positions()),"suites":suite_catalog()}
 
 
 @app.post("/api/diagnostics", status_code=202)

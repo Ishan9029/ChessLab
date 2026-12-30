@@ -54,6 +54,29 @@ def _level_az(index: int):
     return ALPHAZERO_LEVELS[i]
 
 
+PIECE_VALUES = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
+
+
+def material_summary(board: chess.Board) -> dict:
+    """Actual captures through the viewed ply, plus current net board material."""
+    captured = {"white": [], "black": []}
+    replay = board.root()
+    for move in board.move_stack:
+        if replay.is_capture(move):
+            square = move.to_square
+            if replay.is_en_passant(move):
+                square += -8 if replay.turn == chess.WHITE else 8
+            piece = replay.piece_at(square)
+            if piece:
+                captured["white" if replay.turn else "black"].append(piece.symbol())
+        replay.push(move)
+    totals = {name: sum(value * len(board.pieces(kind, color)) for kind, value in PIECE_VALUES.items())
+              for name, color in (("white", chess.WHITE), ("black", chess.BLACK))}
+    difference = totals["white"] - totals["black"]
+    return {"white": {"captured": captured["white"], "advantage": difference},
+            "black": {"captured": captured["black"], "advantage": -difference}}
+
+
 @dataclass
 class Seat:
     kind: str  # human | engine
@@ -86,6 +109,9 @@ class GameSession:
     saved: bool = False
     created_at: float = field(default_factory=time.monotonic)
 
+    _material_key: tuple | None = field(default=None, init=False, repr=False)
+    _material: dict = field(default_factory=dict, init=False, repr=False)
+
     def players_public(self) -> dict:
         return {
             "white": {"name": self.white.name, "engineId": self.white.engine_id, "kind": self.white.kind,
@@ -106,6 +132,10 @@ class GameSession:
         m.check_timeout()
         board = m.viewed_board()
         last = m.last_move_at_view()
+        material_key = (m.view_ply, board.fen())
+        if self._material_key != material_key:
+            self._material = material_summary(board)
+            self._material_key = material_key
         legal = []
         if m.is_at_live() and m.is_playing():
             legal = [mv.uci() for mv in m.board.legal_moves]
@@ -131,6 +161,7 @@ class GameSession:
             "lastMove": last.uci() if last else None,
             "check": board.is_check(),
             "players": self.players_public(),
+            "material": self._material,
             "eval": self.eval_info,
             "evalOn": self.eval_on,
             "thinking": self.thinking,

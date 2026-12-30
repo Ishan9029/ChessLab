@@ -1,12 +1,12 @@
 const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
-const app = { innerHTML: '' };
+const app = { innerHTML: '', querySelectorAll: () => [] };
 let copied;
-const copy = {};
+const copy = {}; const elements = {'copy-pgn':copy};
 const context = vm.createContext({
   assert, appElement: app, copyElement: copy,
-  document: { getElementById: (id) => id === 'app' ? app : copy },
+  document: { getElementById: (id) => id === 'app' ? app : (elements[id] ||= {}) },
   window: {}, navigator: { clipboard: { writeText: (value) => { copied = value; } } },
   fetch: () => new Promise(() => {})
 });

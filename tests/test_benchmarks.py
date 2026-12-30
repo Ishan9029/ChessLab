@@ -91,6 +91,10 @@ def test_api_background_run_and_record(monkeypatch,tmp_path):
     assert run["engine_a"]["artifact"]["sha256"] == hashlib.sha256(b"A").hexdigest()
     assert run["engine_b"]["artifact"]["sha256"] == hashlib.sha256(b"B").hexdigest()
     assert c.get("/api/benchmarks/"+jid+"/pgn").text.count("[Round ") == 2
+    replay = c.get(f"/api/benchmarks/{jid}/games/1/replay").json()
+    assert [f["last_san"] for f in replay["frames"]] == [None,"f3","e5","g4","Qh4#"]
+    assert replay["frames"][-1]["fen"] == run["games"][0]["position"]["fen"]
+    assert c.get(f"/api/benchmarks/{jid}/games/9/replay").status_code == 404
     assert bench.BenchmarkManager(tmp_path/"runs").get(jid)["status"] == "completed"
     assert c.get("/api/benchmarks").json()["runs"][0]["id"] == jid
 
@@ -256,3 +260,121 @@ def test_live_spectator_snapshot_before_benchmark_finishes(monkeypatch, tmp_path
     assert final["status"] == "completed"
     assert final["spectator"] == final["games"][-1]["position"]
     assert final["spectator"]["game"] == 2
+
+def test_replay_truncated_and_invalid_manifest():
+    import pytest
+    game = bench.play_one(competitor("A"),competitor("B"),True,1,2,threading.Event(),factory(ScriptedPlayer))
+    frames = bench.replay_frames(game)
+    assert game["outcome"] == "truncated" and len(frames) == 3
+    assert frames[0]["fen"] == chess.Board().fen()
+    with pytest.raises(ValueError):
+        bench.replay_frames({**game, "plies": 999})
+
+def test_pair_evidence_excludes_incomplete_pair_but_keeps_color_stats():
+    games = [{"game": 1, "a_color":"white", "outcome":"a_win"},
+             {"game": 2, "a_color":"black", "outcome":"draw"},
+             {"game": 3, "a_color":"white", "outcome":"b_win"},
+             {"game": 4, "a_color":"black", "outcome":"truncated"}]
+    e = bench.paired_evidence(games)
+    assert e["complete_pairs"] == e["incomplete_pairs"] == 1
+    assert e["pair_score_a"] == .75
+    assert e["by_color"]["white"]["score"] == .5
+    assert e["by_color"]["black"]["score"] == .5
+    assert e["by_color"]["black"]["scored"] == 1
+    assert bench.paired_evidence([])["pair_score_a"] is None
+
+def test_opening_plan_versioned_legal_and_balanced():
+    plan=bench.opening_plan("mixed-openings-v1",20)
+    assert len(plan)==10
+    assert plan[0]["id"]==plan[6]["id"]=="italian"
+    assert len({p["id"] for p in plan[:6]})==6
+    assert [g for p in plan for g in p["games"]]==list(range(1,21))
+    for opening in plan:
+        board=chess.Board()
+        for uci in opening["moves"]:
+            move=chess.Move.from_uci(uci)
+            assert move in board.legal_moves
+            board.push(move)
+        assert board.turn and board.fen()==opening["start_fen"]
+        assert opening["book_plies"]==len(board.move_stack)
+
+
+def test_opening_moves_excluded_from_engine_budget_and_replayable():
+    opening=bench.opening_plan("mixed-openings-v1",2)[0]
+    seen=[]
+    class FirstLegal:
+        def choose_move(self,board,level,**kwargs):
+            seen.append(board.fen())
+            return EngineMove(next(iter(board.legal_moves)))
+    game=bench.play_one(competitor("A"),competitor("B"),True,1,2,threading.Event(),factory(FirstLegal),opening=opening)
+    assert seen[0]==opening["start_fen"]
+    assert game["engine_plies"]==2 and game["plies"]==opening["book_plies"]+2
+    assert sum(game["moves"].values())==2
+    frames=bench.replay_frames(game)
+    assert frames[opening["book_plies"]]["fen"]==opening["start_fen"]
+    assert [f["last_move"] for f in frames[1:opening["book_plies"]+1]]==opening["moves"]
+    assert game["position"]["engine_ply"]==2
+    assert "[Opening " in game["pgn"]
+
+
+def test_paired_opening_run_api(monkeypatch,tmp_path):
+    p=tmp_path/"model";p.write_bytes(b"model")
+    monkeypatch.setattr(bench,"resolve",lambda spec:(competitor(spec.model_file),p))
+    class FirstLegal:
+        def choose_move(self,board,level,**kwargs):
+            return EngineMove(next(iter(board.legal_moves)))
+    bm=bench.BenchmarkManager(tmp_path/"runs",seat_factory=factory(FirstLegal))
+    monkeypatch.setattr(main,"benchmarks",bm)
+    monkeypatch.setattr(main,"manager",sessions.GameManager())
+    c=TestClient(main.app)
+    assert len(c.get("/api/benchmarks").json()["opening_suites"])==2
+    req={"engine_a":{"id":"alphazero","model_file":"A","level":0},
+         "engine_b":{"id":"alphazero","model_file":"B","level":0},
+         "games":4,"max_plies":20,"opening_suite":"mixed-openings-v1"}
+    res=c.post("/api/benchmarks",json=req)
+    assert res.status_code==202
+    jid=res.json()["id"];deadline=time.monotonic()+5
+    while time.monotonic()<deadline:
+        run=c.get("/api/benchmarks/"+jid).json()
+        if run["status"] not in ("queued","running"):break
+        time.sleep(.02)
+    assert run["status"]=="completed",run
+    assert run["opening_suite"]=="mixed-openings-v1"
+    assert c.get("/api/benchmarks").json()["runs"][0]["opening_suite"]=="mixed-openings-v1"
+    assert [g["opening"]["id"] for g in run["games"]]==["italian","italian","sicilian","sicilian"]
+    for a,b in ((run["games"][0],run["games"][1]),(run["games"][2],run["games"][3])):
+        assert a["opening"]==b["opening"] and a["a_color"]!=b["a_color"]
+        assert a["engine_plies"]<=20 and b["engine_plies"]<=20
+    replay=c.get(f"/api/benchmarks/{jid}/games/2/replay").json()
+    assert replay["opening"]==run["opening_plan"][0]
+
+def test_followup_lineage_records_deltas_hash_changes_and_preserves_source(monkeypatch,tmp_path):
+    paths={name:tmp_path/name for name in ("A","B")}
+    for name,path in paths.items():path.write_bytes(name.encode())
+    monkeypatch.setattr(bench,"resolve",lambda spec:(dict(competitor(spec.model_file),level=spec.level),paths[spec.model_file]))
+    bm=bench.BenchmarkManager(tmp_path/"runs",seat_factory=factory(ScriptedPlayer))
+    monkeypatch.setattr(main,"benchmarks",bm)
+    monkeypatch.setattr(main,"manager",sessions.GameManager())
+    c=TestClient(main.app)
+    req={"engine_a":{"id":"alphazero","model_file":"A","level":0},
+         "engine_b":{"id":"alphazero","model_file":"B","level":0},"games":2,"max_plies":20}
+    def finish(payload):
+        res=c.post("/api/benchmarks",json=payload)
+        assert res.status_code==202,res.text
+        jid=res.json()["id"]
+        deadline=time.monotonic()+5
+        while time.monotonic()<deadline:
+            run=c.get("/api/benchmarks/"+jid).json()
+            if run["status"] not in ("queued","running") and not bm.active:break
+            time.sleep(.02)
+        assert run["status"]=="completed",run
+        return run
+    original=finish(req)
+    assert c.post("/api/benchmarks",json={**req,"source_run_id":"not-found"}).status_code==400
+    paths["A"].write_bytes(b"new local test artifact")
+    new=finish({**req,"games":4,"engine_b":{**req["engine_b"],"level":1},"source_run_id":original["id"]})
+    assert new["lineage"]["source_id"]==original["id"]
+    assert {c["field"]: (c["before"],c["after"]) for c in new["lineage"]["changes"]}=={"games":(2,4),"b.level":(0,1)}
+    assert new["lineage"]["artifact_comparison"]=={"a":"changed","b":"unchanged"}
+    assert c.get("/api/benchmarks/"+original["id"]).json()==original
+    assert c.get("/api/benchmarks").json()["runs"][0]["source_run_id"]==original["id"]
